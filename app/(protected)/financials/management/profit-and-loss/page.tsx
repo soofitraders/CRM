@@ -42,6 +42,7 @@ interface PnLData {
     total: number
     breakdown: Array<{ period: string; amount: number }>
   }
+  capital?: { vehiclePurchases: number }
   cogs: {
     total: number
     byCategory: Array<{
@@ -397,7 +398,7 @@ export default function ProfitAndLossPage() {
         <StatCard
           icon={Coins}
           value={formatCurrency(pnlData.revenue.total)}
-          label="Total Revenue"
+          label="Total Revenue (excl. VAT)"
         />
         <StatCard
           icon={TrendingDown}
@@ -624,6 +625,13 @@ export default function ProfitAndLossPage() {
         </ResponsiveContainer>
       </SectionCard>
 
+      {pnlData.capital && pnlData.capital.vehiclePurchases > 0 && (
+        <div className="rounded-lg border border-borderSoft bg-cardBg px-4 py-3 text-sm text-bodyText">
+          <span className="font-semibold text-headingText">Vehicle purchases (capital): {formatCurrency(pnlData.capital.vehiclePurchases)}</span>
+          {' '}- bought in this period. This is an investment, so it is shown here separately and is not subtracted from the period&apos;s profit. Revenue above excludes VAT.
+        </div>
+      )}
+
       {/* Detailed Breakdown Tables */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <SectionCard>
@@ -732,7 +740,7 @@ export default function ProfitAndLossPage() {
         <div className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div>
-              <p className="text-sm text-bodyText mb-1">Total Revenue</p>
+              <p className="text-sm text-bodyText mb-1">Total Revenue (excl. VAT)</p>
               <p className="text-2xl font-bold text-headingText">
                 {formatCurrency(pnlData.revenue.total)}
               </p>

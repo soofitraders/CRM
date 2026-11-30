@@ -465,7 +465,7 @@ export default function ReportsPage() {
                 minimumFractionDigits: 2,
                 maximumFractionDigits: 2,
               })}`}
-              label="Total Revenue"
+              label="Total Revenue (excl. VAT)"
             />
             <StatCard
               icon={TrendingUp}
@@ -501,14 +501,14 @@ export default function ReportsPage() {
                   <YAxis />
                   <Tooltip />
                   <Legend />
-                  <Line type="monotone" dataKey="netRevenue" stroke="#F59E0B" name="Net Revenue" />
+                  <Line type="monotone" dataKey="netRevenue" stroke="#F59E0B" name="Net Revenue (excl. VAT)" />
                   <Line type="monotone" dataKey="grossRevenue" stroke="#3B82F6" name="Gross Revenue" />
                 </LineChart>
               </ResponsiveContainer>
             </SectionCard>
 
             <SectionCard>
-              <h3 className="text-lg font-semibold text-headingText mb-4">Revenue by Branch</h3>
+              <h3 className="text-lg font-semibold text-headingText mb-4">Revenue by Branch (excl. VAT)</h3>
               <ResponsiveContainer width="100%" height={300}>
                 <BarChart data={revenueData.byBranch}>
                   <CartesianGrid strokeDasharray="3 3" />
@@ -531,7 +531,7 @@ export default function ReportsPage() {
                 'Gross Revenue',
                 'Discounts',
                 'Tax',
-                'Net Revenue',
+                'Net Revenue (excl. VAT)',
                 'Salik Charges',
                 'Other Fines',
                 'Bookings',

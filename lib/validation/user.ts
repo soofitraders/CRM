@@ -39,6 +39,7 @@ export const updateUserSchema = z.object({
   email: z.string().email('Invalid email address').toLowerCase().trim().optional(),
   role: userRoleSchema.optional(),
   status: userStatusSchema.optional(),
+  unlock: z.boolean().optional(),
 })
 
 export type UserQueryInput = z.infer<typeof userQuerySchema>

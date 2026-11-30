@@ -123,7 +123,7 @@ export async function PATCH(
     logger.error('Error updating investor payout:', error)
     return NextResponse.json(
       { error: error.message || 'Failed to update investor payout' },
-      { status: 500 }
+      { status: error?.status || (error?.name === 'CastError' ? 400 : 500) }
     )
   }
 }
@@ -163,7 +163,7 @@ export async function DELETE(
     logger.error('Error cancelling investor payout:', error)
     return NextResponse.json(
       { error: error.message || 'Failed to cancel investor payout' },
-      { status: 500 }
+      { status: error?.status || (error?.name === 'CastError' ? 400 : 500) }
     )
   }
 }

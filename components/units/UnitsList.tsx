@@ -212,6 +212,8 @@ export default function UnitsList() {
               'Insurance Expiry',
               'Actions',
             ]}
+            compact
+            stickyLastColumn
           >
             {vehicles.map((vehicle) => {
               const regExpiring = isExpiringSoon(vehicle.registrationExpiry, 30)
@@ -221,7 +223,7 @@ export default function UnitsList() {
 
               return (
                 <TableRow key={vehicle._id}>
-                  <TableCell className="font-medium text-headingText">
+                  <TableCell className="font-medium text-headingText whitespace-nowrap">
                     {vehicle.plateNumber}
                   </TableCell>
                   <TableCell>
@@ -244,7 +246,7 @@ export default function UnitsList() {
                       )}
                     </div>
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="whitespace-nowrap">
                     <StatusChip
                       status={vehicle.status.replace('_', ' ')}
                       variant={getStatusVariant(vehicle.status)}
@@ -292,7 +294,7 @@ export default function UnitsList() {
                     </div>
                   </TableCell>
                   <TableCell>
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-3 whitespace-nowrap">
                       <Link
                         href={`/units/${vehicle._id}/performance`}
                         className="text-sidebarActiveBg hover:text-sidebarActiveBg/80 font-medium text-sm flex items-center gap-1"

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { COMPANY_NAME } from '@/lib/constants/brand'
 import { Inter } from "next/font/google";
 import "./globals.css";
 import SessionProviderWrapper from "@/components/providers/SessionProviderWrapper";
@@ -11,7 +12,7 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "Apex Car Rental - Car Rental Management",
+  title: `${COMPANY_NAME} - Car Rental Management`,
   description: "Car Rental Management System",
 };
 

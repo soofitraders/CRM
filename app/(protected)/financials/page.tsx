@@ -103,7 +103,6 @@ function FinancialsContent() {
   const [showBulkDeleteModal, setShowBulkDeleteModal] = useState(false)
   const [isDeleting, setIsDeleting] = useState(false)
   const [invoiceToDelete, setInvoiceToDelete] = useState<string | null>(null)
-  const [savingInvoiceMethod, setSavingInvoiceMethod] = useState<Record<string, boolean>>({})
 
   useEffect(() => {
     if (activeTab === 'invoices') {
@@ -197,38 +196,6 @@ function FinancialsContent() {
       console.error('Error fetching payments:', error)
     } finally {
       setIsLoading(false)
-    }
-  }
-
-  const updateInvoiceTransactionMethod = async (
-    invoiceId: string,
-    transactionMethod: 'CASH' | 'BANK_TRANSFER'
-  ) => {
-    setSavingInvoiceMethod((prev) => ({ ...prev, [invoiceId]: true }))
-    try {
-      const response = await fetch(`/api/invoices/${invoiceId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ transactionMethod }),
-      })
-
-      if (!response.ok) {
-        const error = await response.json().catch(() => ({}))
-        alert(error.error || 'Failed to update method')
-        return
-      }
-
-      const data = await response.json()
-      // Update local list without refetch
-      setInvoices((prev) =>
-        prev.map((inv) => (inv._id === invoiceId ? { ...inv, transactionMethod: data.invoice?.transactionMethod || transactionMethod } : inv))
-      )
-      router.refresh()
-    } catch (error) {
-      console.error('Error updating invoice transaction method:', error)
-      alert('Failed to update method')
-    } finally {
-      setSavingInvoiceMethod((prev) => ({ ...prev, [invoiceId]: false }))
     }
   }
 
@@ -581,6 +548,8 @@ function FinancialsContent() {
                       'Status',
                       'Actions',
                     ].filter(Boolean)}
+                    compact
+                    stickyLastColumn
                   >
                     {(() => {
                   // Double-check invoices is an array and filter out any undefined/null items
@@ -666,7 +635,6 @@ function FinancialsContent() {
                     }
                   
                   const canDelete = invoice.status !== 'PAID' && invoice.status !== 'VOID'
-                  const canEditMethod = ['FINANCE', 'ADMIN', 'SUPER_ADMIN'].includes(userRole) && invoice.status !== 'VOID'
                   
                   return (
                     <TableRow key={invoice._id || `invoice-${index}`}>
@@ -683,7 +651,7 @@ function FinancialsContent() {
                           />
                         </TableCell>
                       )}
-                      <TableCell className="font-medium text-headingText">
+                      <TableCell className="font-medium text-headingText whitespace-nowrap">
                         {invoice.invoiceNumber || 'N/A'}
                       </TableCell>
                       <TableCell>
@@ -703,27 +671,13 @@ function FinancialsContent() {
                           <span className="text-sidebarMuted">N/A</span>
                         )}
                       </TableCell>
-                      <TableCell>{invoice.issueDate ? formatDate(invoice.issueDate) : 'N/A'}</TableCell>
+                      <TableCell className="whitespace-nowrap">{invoice.issueDate ? formatDate(invoice.issueDate) : 'N/A'}</TableCell>
                       <TableCell>
-                        {canEditMethod ? (
-                          <select
-                            value={(invoice.transactionMethod || 'CASH') as any}
-                            disabled={Boolean(savingInvoiceMethod[invoice._id])}
-                            onChange={(e) =>
-                              updateInvoiceTransactionMethod(invoice._id, e.target.value as 'CASH' | 'BANK_TRANSFER')
-                            }
-                            className="w-full min-w-[140px] px-3 py-2 bg-pageBg border border-borderSoft rounded-lg text-sm text-bodyText focus:outline-none focus:ring-2 focus:ring-sidebarActiveBg/20 focus:border-sidebarActiveBg/50 disabled:opacity-50 disabled:cursor-not-allowed"
-                          >
-                            <option value="CASH">Cash</option>
-                            <option value="BANK_TRANSFER">Bank Transfer</option>
-                          </select>
-                        ) : (
-                          <span className="text-sidebarMuted">
-                            {(invoice.transactionMethod || 'CASH') === 'BANK_TRANSFER' ? 'Bank Transfer' : 'Cash'}
-                          </span>
-                        )}
+                        <span className="text-bodyText whitespace-nowrap">
+                          {(invoice.transactionMethod || 'CASH') === 'BANK_TRANSFER' ? 'Bank Transfer' : 'Cash'}
+                        </span>
                       </TableCell>
-                      <TableCell className="font-medium">
+                      <TableCell className="font-medium whitespace-nowrap">
                         {formatCurrency(invoice.total || 0)}
                       </TableCell>
                       <TableCell>
@@ -733,7 +687,7 @@ function FinancialsContent() {
                         />
                       </TableCell>
                       <TableCell>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 whitespace-nowrap">
                           <Link
                             href={`/financials/invoices/${invoice._id}`}
                             className="text-sidebarActiveBg hover:text-sidebarActiveBg/80 font-medium text-sm flex items-center gap-1 transition-colors"

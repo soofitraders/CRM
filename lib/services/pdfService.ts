@@ -1,3 +1,4 @@
+import { COMPANY_NAME } from '@/lib/constants/brand'
 import connectDB from '@/lib/db'
 import Invoice from '@/lib/models/Invoice'
 import InvestorPayout from '@/lib/models/InvestorPayout'
@@ -317,7 +318,7 @@ export async function generateInvoicePDF(invoiceId: string): Promise<Buffer> {
     // Load company logo and name from settings
     const Settings = (await import('@/lib/models/Settings')).default
     const settings = await Settings.findOne()
-    const companyName = settings?.companyName || 'Apex Car Rental'
+    const companyName = settings?.companyName || COMPANY_NAME
 
     let logoBase64: string | null = null
     try {
@@ -388,9 +389,8 @@ export async function generateInvoicePDF(invoiceId: string): Promise<Buffer> {
     doc.text(companyName, 20, cardY + 11)
 
     setTextStyle(doc, 'secondaryLine')
-    doc.text('Car Rental Services', 20, cardY + 16)
-    doc.text('Dubai, United Arab Emirates', 20, cardY + 20)
-    doc.text('info@apexridecarrental.com', 20, cardY + 24)
+    doc.text('Dubai, United Arab Emirates', 20, cardY + 16)
+    doc.text('info@apexridecarrental.com', 20, cardY + 20)
 
     // To (Customer) Card - reduced height and tighter spacing, very light border
     drawCard(doc, 107, cardY, 88, 34, DESIGN_SYSTEM.COLORS.bgWhite, [230, 230, 230], DESIGN_SYSTEM.BORDER.radiusSm, 0.2)
@@ -707,7 +707,7 @@ export async function generateInvestorPayoutPDF(payoutId: string): Promise<Buffe
     // Get company name from settings
     const SettingsPayout = (await import('@/lib/models/Settings')).default
     const settingsPayout = await SettingsPayout.findOne()
-    const companyNamePayout = settingsPayout?.companyName || 'Apex Car Rental'
+    const companyNamePayout = settingsPayout?.companyName || COMPANY_NAME
 
     // ============= CLEAN MINIMAL HEADER =============
     // White background
@@ -724,7 +724,7 @@ export async function generateInvestorPayoutPDF(payoutId: string): Promise<Buffe
     doc.text('PAYOUT STATEMENT', 20, 26)
 
     setTextStyle(doc, 'secondaryLine')
-    doc.text(`${companyNamePayout} Car Rental Services`, 20, 33)
+    doc.text(companyNamePayout, 20, 33)
 
     // Statement info card - reduced height
     const periodFrom = payoutData.periodFrom

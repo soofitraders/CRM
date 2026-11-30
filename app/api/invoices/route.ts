@@ -5,6 +5,11 @@ import { getServerSession } from 'next-auth/next'
 import { authOptions } from '@/lib/authOptions'
 import connectDB from '@/lib/db'
 import Invoice from '@/lib/models/Invoice'
+// The invoice list populates booking -> customer -> user. Import the models so they are registered
+// even on a cold server (otherwise populate fails and Booking # / Customer show N/A).
+import '@/lib/models/Booking'
+import '@/lib/models/CustomerProfile'
+import '@/lib/models/User'
 import { invoiceQuerySchema, createInvoiceSchema, createInvoiceFromBookingSchema } from '@/lib/validation/invoice'
 import { getCurrentUser, hasRole } from '@/lib/auth'
 import { createInvoiceFromBooking, createCustomInvoice } from '@/lib/services/invoiceService'

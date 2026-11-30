@@ -6,6 +6,8 @@ import { authOptions } from '@/lib/authOptions'
 import connectDB from '@/lib/db'
 import { hasRole, getCurrentUser } from '@/lib/auth'
 import MaintenanceRecord from '@/lib/models/MaintenanceRecord'
+import Vehicle from '@/lib/models/Vehicle'
+import { isObjectIdString } from '@/lib/utils/objectId'
 import { createMaintenanceFromSchedule, completeMaintenance } from '@/lib/services/maintenanceService'
 import { z } from 'zod'
 import { logger } from '@/lib/utils/performance'
@@ -132,6 +134,14 @@ export async function POST(request: NextRequest) {
     }
 
     const data = validationResult.data
+
+    // The car must be a real vehicle
+    if (!isObjectIdString(data.vehicle)) {
+      return NextResponse.json({ error: 'Invalid vehicle id' }, { status: 400 })
+    }
+    if (!(await Vehicle.exists({ _id: data.vehicle }))) {
+      return NextResponse.json({ error: 'Vehicle not found' }, { status: 404 })
+    }
 
     const record = await MaintenanceRecord.create({
       vehicle: data.vehicle,

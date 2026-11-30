@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { signIn } from 'next-auth/react'
+import { COMPANY_NAME } from '@/lib/constants/brand'
 import { useRouter } from 'next/navigation'
 import { AlertCircle } from 'lucide-react'
 
@@ -49,11 +50,16 @@ export default function LoginPage() {
       <div className="w-full max-w-md">
         {/* Logo Section */}
         <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-16 h-16 bg-sidebarActiveBg rounded-card mb-4 shadow-card">
-            <h1 className="text-2xl font-bold text-white">AC</h1>
+          {/* Company logo on a white card (the logo file has a white background) */}
+          <div className="inline-flex items-center justify-center bg-white rounded-2xl px-6 py-4 mb-5 shadow-card border border-borderSoft max-w-full">
+            <img
+              src="/logo.png"
+              alt={`${COMPANY_NAME} logo`}
+              className="block h-auto w-[200px] sm:w-[260px] max-w-full object-contain"
+              loading="eager"
+            />
           </div>
-          <h1 className="text-3xl font-bold text-headingText mb-2">APEX CAR RENTAL</h1>
-          <p className="text-bodyText">RENT A CAR LLC</p>
+          <h1 className="text-xl sm:text-3xl font-bold text-headingText mb-2 break-words">{COMPANY_NAME}</h1>
         </div>
 
         {/* Login Card */}

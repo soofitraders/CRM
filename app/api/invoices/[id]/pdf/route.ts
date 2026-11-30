@@ -2,6 +2,15 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth/next'
 import { authOptions } from '@/lib/authOptions'
 import { logger } from '@/lib/utils/performance'
+import connectDB from '@/lib/db'
+import Invoice from '@/lib/models/Invoice'
+import { isObjectIdString } from '@/lib/utils/objectId'
+// Models used by populate() inside the PDF builder: registered here so a freshly started server
+// still finds the customer and the car (otherwise "Bill To" shows N/A on the first PDF).
+import '@/lib/models/Booking'
+import '@/lib/models/Vehicle'
+import '@/lib/models/CustomerProfile'
+import '@/lib/models/User'
 
 // GET - Generate and download invoice as PDF
 export async function GET(
@@ -17,6 +26,15 @@ export async function GET(
     }
 
     const invoiceId = params.id
+
+    // A bad or unknown id is the caller's mistake (400 / 404), not a server crash (500)
+    if (!isObjectIdString(invoiceId)) {
+      return NextResponse.json({ error: 'Invalid invoice id' }, { status: 400 })
+    }
+    await connectDB()
+    if (!(await Invoice.exists({ _id: invoiceId }))) {
+      return NextResponse.json({ error: 'Invoice not found' }, { status: 404 })
+    }
 
     logger.log('[PDF] Starting PDF generation...')
     

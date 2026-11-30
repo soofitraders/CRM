@@ -250,6 +250,19 @@ export async function getRevenueOverview(
     return items.filter(predicate).reduce((sum, item) => sum + item.amount, 0)
   }
 
+  // The refundable deposit is not a discount and not income
+  const isDepositLine = (item: any): boolean =>
+    !!item && typeof item.label === 'string' && item.label.toLowerCase().includes('deposit')
+
+  // Revenue of an invoice BEFORE VAT: every line except the deposit line (VAT is stored on the
+  // invoice as its own amount and is never part of the lines). Old invoices without lines fall
+  // back to the stored subtotal.
+  const revenueBeforeVat = (invoice: any): number => {
+    const items: any[] = Array.isArray(invoice.items) ? invoice.items : []
+    if (items.length === 0) return Number(invoice.subtotal) || 0
+    return items.filter((i) => !isDepositLine(i)).reduce((sum, i) => sum + (Number(i.amount) || 0), 0)
+  }
+
   // Calculate summary metrics
   let grossRentalRevenue = 0
   let discounts = 0
@@ -266,6 +279,7 @@ export async function getRevenueOverview(
     otherFines += otherFinesAmount
     
     items.forEach((item: { label: string; amount: number }) => {
+      if (isDepositLine(item)) return
       if (item.amount < 0) {
         discounts += Math.abs(item.amount)
       } else {
@@ -276,8 +290,9 @@ export async function getRevenueOverview(
       }
     })
     taxCollected += invoice.taxAmount || 0
-    // Net revenue excludes fines (they're pass-through costs)
-    netRentalRevenue += (invoice.total || 0) - salikAmount - otherFinesAmount
+    // Net revenue = rental income BEFORE VAT, without fines/tolls (pass-through costs) and without
+    // the refundable deposit. VAT is shown separately as "tax collected".
+    netRentalRevenue += revenueBeforeVat(invoice) - salikAmount - otherFinesAmount
   })
 
   // Group by period
@@ -313,6 +328,7 @@ export async function getRevenueOverview(
     const period = byPeriodMap.get(periodKey)!
     const items = invoice.items || []
     items.forEach((item: { amount: number; label?: string }) => {
+      if (isDepositLine(item)) return
       if (item.amount < 0) {
         period.discounts += Math.abs(item.amount)
       } else if (isSalikCharge(item)) {
@@ -324,7 +340,7 @@ export async function getRevenueOverview(
       }
     })
     period.tax += invoice.taxAmount || 0
-    period.netRevenue += (invoice.total || 0) - sumCharges(items, isSalikCharge) - sumCharges(items, isOtherFineCharge)
+    period.netRevenue += revenueBeforeVat(invoice) - sumCharges(items, isSalikCharge) - sumCharges(items, isOtherFineCharge)
     period.bookings += 1
   })
 
@@ -341,7 +357,7 @@ export async function getRevenueOverview(
       byBranchMap.set(branch, { branch, revenue: 0, bookings: 0 })
     }
     const branchData = byBranchMap.get(branch)!
-    branchData.revenue += invoice.total || 0
+    branchData.revenue += revenueBeforeVat(invoice)
     branchData.bookings += 1
   })
 
@@ -356,7 +372,7 @@ export async function getRevenueOverview(
       byOwnershipMap.set(ownershipType, { ownershipType, revenue: 0, bookings: 0 })
     }
     const ownershipData = byOwnershipMap.get(ownershipType)!
-    ownershipData.revenue += invoice.total || 0
+    ownershipData.revenue += revenueBeforeVat(invoice)
     ownershipData.bookings += 1
   })
 

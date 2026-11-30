@@ -43,7 +43,8 @@ export function exportToCSV<T extends Record<string, any>>(
  */
 export async function exportToExcel<T extends Record<string, any>>(
   rows: T[],
-  columns: { key: keyof T; label: string }[]
+  columns: { key: keyof T; label: string }[],
+  options?: { numericCells?: boolean }
 ): Promise<Buffer> {
   try {
     logger.log(`Generating Excel for ${rows.length} rows, ${columns.length} columns`)
@@ -67,9 +68,18 @@ export async function exportToExcel<T extends Record<string, any>>(
     rows.forEach((row) => {
       const rowData: any = {}
       columns.forEach((col) => {
-        rowData[String(col.key)] = formatValue(row[col.key])
+        const raw = row[col.key]
+        // opt-in: keep real numbers so Excel can add them up (everything else stays text)
+        rowData[String(col.key)] =
+          options?.numericCells && typeof raw === 'number' && isFinite(raw) ? raw : formatValue(raw)
       })
-      worksheet.addRow(rowData)
+      const added = worksheet.addRow(rowData)
+      if (options?.numericCells) {
+        columns.forEach((col, i) => {
+          const raw = row[col.key]
+          if (typeof raw === 'number' && isFinite(raw)) added.getCell(i + 1).numFmt = '#,##0.00'
+        })
+      }
     })
     
     // Style header row

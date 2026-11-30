@@ -7,6 +7,12 @@ import InvestorPayout from '@/lib/models/InvestorPayout'
 import InvestorProfile from '@/lib/models/InvestorProfile'
 import { format } from 'date-fns'
 import { logger } from '@/lib/utils/performance'
+import { isObjectIdString } from '@/lib/utils/objectId'
+// Models populated by the payout PDF builder (investor -> user, expense, payment). Registered here
+// so the very first PDF after a restart or deploy works (otherwise: MissingSchemaError -> 500).
+import '@/lib/models/User'
+import '@/lib/models/Expense'
+import '@/lib/models/Payment'
 
 // GET - Generate and download investor payout statement as PDF
 export async function GET(
@@ -24,6 +30,10 @@ export async function GET(
     const user = await getCurrentUser()
     if (!user) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 })
+    }
+
+    if (!isObjectIdString(params.id)) {
+      return NextResponse.json({ error: 'Invalid payout id' }, { status: 400 })
     }
 
     await connectDB()

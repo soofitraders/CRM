@@ -14,6 +14,8 @@ export interface IInvestorProfile extends Document {
   iban?: string
   swift?: string
   payoutFrequency: PayoutFrequency
+  /** Company commission on this investor's cars (%). Empty = the 20% default. */
+  commissionPercent?: number
   documents: mongoose.Types.ObjectId[]
   createdAt: Date
   updatedAt: Date
@@ -60,6 +62,12 @@ const InvestorProfileSchema = new Schema<IInvestorProfile>(
       type: String,
       trim: true,
       uppercase: true,
+    },
+    commissionPercent: {
+      type: Number,
+      min: [0, 'Commission cannot be negative'],
+      max: [100, 'Commission cannot be above 100%'],
+      select: false,
     },
     payoutFrequency: {
       type: String,

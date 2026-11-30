@@ -89,7 +89,17 @@ export async function POST(request: NextRequest) {
       iban,
       swift,
       payoutFrequency,
+      commissionPercent,
     } = body
+
+    // Optional commission % for this investor (empty = the 20% default)
+    let commission: number | undefined
+    if (commissionPercent !== undefined && commissionPercent !== null && commissionPercent !== '') {
+      commission = Number(commissionPercent)
+      if (!isFinite(commission) || commission < 0 || commission > 100) {
+        return NextResponse.json({ error: 'Commission must be a number between 0 and 100' }, { status: 400 })
+      }
+    }
 
     // Validate required fields
     if (!userId) {
@@ -134,6 +144,7 @@ export async function POST(request: NextRequest) {
       iban: iban?.toUpperCase(),
       swift: swift?.toUpperCase(),
       payoutFrequency: payoutFrequency || 'MONTHLY',
+      ...(commission !== undefined ? { commissionPercent: commission } : {}),
     })
 
     await investor.populate('user', 'name email phone')

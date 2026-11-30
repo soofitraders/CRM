@@ -2,6 +2,10 @@ import connectDB from '@/lib/db'
 import Invoice from '@/lib/models/Invoice'
 import Expense from '@/lib/models/Expense'
 import ExpenseCategory from '@/lib/models/ExpenseCategory'
+// Register the models used by populate() even on a cold server (an unused named import is
+// dropped by the build, which made the report fail on the first load).
+import '@/lib/models/ExpenseCategory'
+import '@/lib/models/Booking'
 import MaintenanceRecord from '@/lib/models/MaintenanceRecord'
 import SalaryRecord from '@/lib/models/SalaryRecord'
 import { 
@@ -123,6 +127,10 @@ interface PnLResult {
     grossMargin: number
     netMargin: number
   }
+  /** Capital purchases: shown separately, NOT part of the period's profit */
+  capital: {
+    vehiclePurchases: number
+  }
   comparison?: PeriodComparison
 }
 
@@ -186,6 +194,23 @@ function formatPeriodLabel(date: Date, periodType: PeriodType): string {
   }
 }
 
+/**
+ * Revenue of one invoice: the rental income BEFORE VAT. VAT belongs to the government and the
+ * refundable deposit is not income, so neither is counted. (Same rule as the Fleet Profitability
+ * report.) Fines are removed by the caller, as before.
+ */
+function invoiceRevenueBeforeVat(inv: any): number {
+  const lines: any[] = Array.isArray(inv?.items) ? inv.items : []
+  if (lines.length === 0) return Number(inv?.subtotal) || 0
+  return lines
+    .filter((l) => !String(l?.label || '').toLowerCase().includes('deposit'))
+    .reduce((sum, l) => sum + (Number(l?.amount) || 0), 0)
+}
+
+function isVehiclePurchase(exp: any): boolean {
+  return exp?.category?.code === 'VEHICLE_PURCHASE'
+}
+
 export async function getEnhancedProfitAndLoss(
   params: PnLParams
 ): Promise<PnLResult> {
@@ -237,7 +262,7 @@ export async function getEnhancedProfitAndLoss(
   // Calculate revenue excluding fines (fines are expenses, not revenue)
   const totalRevenue = filteredInvoices.reduce((sum, inv: any) => {
     const finesAmount = getFinesAmount(inv.items || [])
-    return sum + (inv.total || 0) - finesAmount
+    return sum + invoiceRevenueBeforeVat(inv) - finesAmount
   }, 0)
 
   // Group revenue by period for breakdown (excluding fines)
@@ -264,7 +289,7 @@ export async function getEnhancedProfitAndLoss(
     }
 
     const finesAmount = getFinesAmount(inv.items || [])
-    const revenueWithoutFines = (inv.total || 0) - finesAmount
+    const revenueWithoutFines = invoiceRevenueBeforeVat(inv) - finesAmount
     revenueBreakdown.set(periodKey, (revenueBreakdown.get(periodKey) || 0) + revenueWithoutFines)
   })
 
@@ -288,9 +313,17 @@ export async function getEnhancedProfitAndLoss(
   const cogsByCategory = new Map<string, { name: string; code: string; amount: number }>()
   let totalCOGS = 0
 
+  let vehiclePurchasesTotal = 0
+
   allExpenses.forEach((exp: any) => {
     const category = exp.category
     const amount = exp.amount || 0
+
+    // A car purchase is an investment, not a running cost: keep it out of the period's profit
+    if (isVehiclePurchase(exp)) {
+      vehiclePurchasesTotal += amount
+      return
+    }
     
     // Helper function to check if expense should be COGS
     const isCOGS = () => {
@@ -439,7 +472,10 @@ export async function getEnhancedProfitAndLoss(
       ? previousInvoices.filter((inv: any) => inv.booking?.pickupBranch === branchId)
       : previousInvoices
 
-    const previousRevenue = previousFilteredInvoices.reduce((sum, inv: any) => sum + (inv.total || 0), 0)
+    const previousRevenue = previousFilteredInvoices.reduce(
+      (sum, inv: any) => sum + invoiceRevenueBeforeVat(inv) - getFinesAmount(inv.items || []),
+      0
+    )
 
     const previousExpenseFilter: any = {
       dateIncurred: {
@@ -458,6 +494,7 @@ export async function getEnhancedProfitAndLoss(
       .lean()
 
     const previousCOGS = previousExpenses
+      .filter((exp: any) => !isVehiclePurchase(exp))
       .filter((exp: any) => !exp.category || exp.category?.type === 'COGS' || !exp.category?.type)
       .reduce((sum, exp: any) => sum + (exp.amount || 0), 0)
 
@@ -572,6 +609,9 @@ export async function getEnhancedProfitAndLoss(
       netProfit,
       grossMargin,
       netMargin,
+    },
+    capital: {
+      vehiclePurchases: vehiclePurchasesTotal,
     },
     comparison,
   }

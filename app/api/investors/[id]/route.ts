@@ -4,6 +4,7 @@ import { authOptions } from '@/lib/authOptions'
 import connectDB from '@/lib/db'
 import InvestorProfile from '@/lib/models/InvestorProfile'
 import User from '@/lib/models/User'
+import InvestorPayout from '@/lib/models/InvestorPayout'
 // Import Document model to ensure it's registered before populate
 import Document from '@/lib/models/Document'
 import { hasRole } from '@/lib/auth'
@@ -39,10 +40,12 @@ export async function GET(
       throw new Error('Document model not available')
     }
 
-    const investor: any = await InvestorProfile.findById(params.id)
+    const investorQuery: any = InvestorProfile.findById(params.id)
       .populate('user', 'name email phone address')
       .populate('documents')
-      .lean()
+    // the commission % is only shown to the roles that manage investor money
+    if (hasRole(viewer, ['SUPER_ADMIN', 'ADMIN', 'FINANCE'])) investorQuery.select('+commissionPercent')
+    const investor: any = await investorQuery.lean()
 
     if (!investor) {
       return NextResponse.json({ error: 'Investor not found' }, { status: 404 })
@@ -107,6 +110,7 @@ export async function PUT(
       iban,
       swift,
       payoutFrequency,
+      commissionPercent,
     } = body
 
     // Update fields
@@ -119,6 +123,17 @@ export async function PUT(
     if (iban !== undefined) investor.iban = iban.toUpperCase()
     if (swift !== undefined) investor.swift = swift.toUpperCase()
     if (payoutFrequency !== undefined) investor.payoutFrequency = payoutFrequency
+    if (commissionPercent !== undefined) {
+      if (commissionPercent === null || commissionPercent === '') {
+        investor.set('commissionPercent', undefined) // back to the 20% default
+      } else {
+        const pct = Number(commissionPercent)
+        if (!isFinite(pct) || pct < 0 || pct > 100) {
+          return NextResponse.json({ error: 'Commission must be a number between 0 and 100' }, { status: 400 })
+        }
+        investor.commissionPercent = pct
+      }
+    }
 
     // Validate company name for COMPANY type
     if (investor.type === 'COMPANY' && !investor.companyName) {
@@ -164,10 +179,27 @@ export async function DELETE(
 
     await connectDB()
 
-    const investor = await InvestorProfile.findByIdAndDelete(params.id)
-    if (!investor) {
+    if (!/^[0-9a-fA-F]{24}$/.test(params.id)) {
+      return NextResponse.json({ error: 'Invalid investor id' }, { status: 400 })
+    }
+
+    const existing = await InvestorProfile.findById(params.id).select('_id').lean()
+    if (!existing) {
       return NextResponse.json({ error: 'Investor not found' }, { status: 404 })
     }
+
+    // Keep the paper trail: an investor with any payout (even cancelled) cannot be deleted
+    const payoutCount = await InvestorPayout.countDocuments({ investor: params.id })
+    if (payoutCount > 0) {
+      return NextResponse.json(
+        {
+          error: `This investor has ${payoutCount} payout record(s) and cannot be deleted. Deactivate the investor's user account instead.`,
+        },
+        { status: 409 }
+      )
+    }
+
+    await InvestorProfile.findByIdAndDelete(params.id)
 
     return NextResponse.json({ message: 'Investor deleted successfully' })
   } catch (error: any) {

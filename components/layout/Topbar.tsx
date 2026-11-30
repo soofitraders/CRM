@@ -1,5 +1,6 @@
 'use client'
 
+import { COMPANY_NAME } from '@/lib/constants/brand'
 import { useState, useEffect, useRef } from 'react'
 import { Bell, Search, User, Settings, HelpCircle, LogOut, X, Menu } from 'lucide-react'
 import { useSession, signOut } from 'next-auth/react'
@@ -243,11 +244,11 @@ export default function Topbar({ onMenuClick }: TopbarProps) {
             }}
             className="flex items-center gap-3 pl-5 border-l border-borderSoft hover:opacity-80 transition-opacity"
           >
-            <div className="w-10 h-10 rounded-full flex items-center justify-center overflow-hidden">
+            <div className="h-10 min-w-[2.5rem] flex items-center justify-center overflow-hidden">
               <img 
                 src="/logo.png?v=2"
-                alt="Apex Car Rental" 
-                className="w-full h-full object-contain p-1.5"
+                alt={COMPANY_NAME} 
+                className="h-full w-auto max-w-[5.5rem] object-contain py-0.5"
                 style={{ imageRendering: 'auto' }}
                 loading="eager"
                 onError={(e) => {
