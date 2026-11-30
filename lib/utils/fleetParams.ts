@@ -3,7 +3,7 @@ import { isObjectIdString } from '@/lib/utils/objectId'
 import type { FleetParams } from '@/lib/services/fleetProfitability'
 
 /** A yyyy-MM-dd text must be a REAL day (30 Feb is refused, not turned into 1 Mar). Other formats: any valid date. */
-function parseDay(text: string): Date | null {
+export function parseDay(text: string): Date | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text)
   if (m) {
     const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3])

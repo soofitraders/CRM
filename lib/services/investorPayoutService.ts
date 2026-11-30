@@ -42,11 +42,12 @@ async function findOverlappingPayouts(
   investorId: string,
   periodFrom: Date,
   periodTo: Date,
-  extra: Record<string, unknown> = {}
+  extra: Record<string, unknown> = {},
+  statuses: string[] = ACTIVE_PAYOUT_STATUSES
 ) {
   return InvestorPayout.find({
     investor: investorId,
-    status: { $in: ACTIVE_PAYOUT_STATUSES },
+    status: { $in: statuses },
     periodFrom: { $lte: periodTo },
     periodTo: { $gte: periodFrom },
     ...extra,
@@ -174,19 +175,28 @@ export async function calculateInvestorPayoutPreview(params: {
   const invoices: any[] = bookingIds.length
     ? await (Invoice.collection as any)
         .find({
+          // every invoice of these bookings, whatever its status (see the rule below)
           booking: { $in: [...bookingIds, ...bookingIds.map((id: any) => String(id))] },
-          status: { $in: ['ISSUED', 'PAID'] },
         })
-        .project({ booking: 1, items: 1, subtotal: 1 })
+        .project({ booking: 1, items: 1, subtotal: 1, status: 1 })
         .toArray()
     : []
 
   logger.log(`[InvestorPayout] Found ${invoices.length} invoices for ${bookings.length} bookings`)
 
   // booking -> invoiced amount before VAT (every line except the deposit line)
+  // RULE for each booking:
+  //   - has an Issued/Paid invoice -> its invoiced amount before VAT
+  //   - has invoices, but only Void (or still Draft) ones -> earns nothing, not counted
+  //   - has no invoice at all -> the booking priced before VAT
+  // (Looking only at Issued/Paid invoices used to send a booking with a voided invoice to the
+  // last case, so the investor was paid for a cancelled invoice.)
+  const bookingsWithAnyInvoice = new Set<string>()
   const invoiceMap = new Map<string, number>()
   invoices.forEach((invoice: any) => {
     const bookingId = String(invoice.booking)
+    bookingsWithAnyInvoice.add(bookingId)
+    if (invoice.status !== 'ISSUED' && invoice.status !== 'PAID') return
     const lines: any[] = Array.isArray(invoice.items) ? invoice.items : []
     const net = lines.length
       ? lines
@@ -200,6 +210,10 @@ export async function calculateInvestorPayoutPreview(params: {
   bookings.forEach((booking: any) => {
     const vehicle = booking.vehicle as any
     const vehicleId = String(vehicle?._id || booking.vehicle)
+
+    // invoiced, but only with Void/Draft invoices: nothing earned, so not part of this payout
+    const bookingKey = String(booking._id)
+    if (bookingsWithAnyInvoice.has(bookingKey) && !invoiceMap.has(bookingKey)) return
 
     if (!vehicleRevenueMap.has(vehicleId)) {
       vehicleRevenueMap.set(vehicleId, { bookingsCount: 0, revenue: 0 })
@@ -460,6 +474,27 @@ export async function updateInvestorPayoutStatus(
   }
   if ((currentStatus === 'PAID' || currentStatus === 'CANCELLED') && updates.paymentInfo) {
     throw new PayoutRuleError(`Payment details of a ${currentStatus.toLowerCase()} payout cannot be changed`)
+  }
+
+  // Moving a payout forward (Pending / Paid) must not double-pay days that another Pending or
+  // Paid payout of the same investor already covers. (A Draft is only a proposal, so it is
+  // checked here, when it becomes real money, not when it is created.)
+  if (updates.status && updates.status !== currentStatus && (updates.status === 'PENDING' || updates.status === 'PAID')) {
+    const investorRef: any = (payout as any).investor
+    const investorKey = String(investorRef?._id ?? investorRef)
+    const clash: any[] = await findOverlappingPayouts(
+      investorKey,
+      new Date((payout as any).periodFrom),
+      new Date((payout as any).periodTo),
+      { _id: { $ne: (payout as any)._id } },
+      ['PENDING', 'PAID']
+    )
+    if (clash.length > 0) {
+      const c = clash[0]
+      throw new PayoutRuleError(
+        `This payout cannot be marked ${updates.status.toLowerCase()}: it overlaps a ${String(c.status).toLowerCase()} payout for ${new Date(c.periodFrom).toISOString().slice(0, 10)} to ${new Date(c.periodTo).toISOString().slice(0, 10)}, so the same days would be paid twice. Cancel this payout or the other one first.`
+      )
+    }
   }
 
   // Update payout status
