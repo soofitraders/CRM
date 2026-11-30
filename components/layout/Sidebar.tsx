@@ -1,5 +1,6 @@
 'use client'
 
+import { COMPANY_NAME } from '@/lib/constants/brand'
 import { useState, useEffect, useMemo, useCallback } from 'react'
 import { usePathname } from 'next/navigation'
 import { useSession } from 'next-auth/react'
@@ -26,10 +27,11 @@ function LogoDisplay() {
   return (
     <div className="p-6 border-b border-sidebarMuted/20 flex-shrink-0">
       <div className="flex items-center justify-center">
+        <div className="bg-white rounded-xl px-4 py-2 shadow-sm flex items-center justify-center max-w-full">
         <img 
           src={logoUrl}
-          alt="Apex Car Rental Logo" 
-          className="h-10 w-auto object-contain max-w-full"
+          alt={`${COMPANY_NAME} Logo`} 
+          className="h-14 w-auto object-contain max-w-full"
           style={{ imageRendering: 'auto' }}
           loading="eager"
           onError={(e) => {
@@ -40,11 +42,12 @@ function LogoDisplay() {
             if (parent && !parent.querySelector('.logo-fallback')) {
               const fallback = document.createElement('div')
               fallback.className = 'logo-fallback'
-              fallback.innerHTML = '<h1 class="text-sidebarText text-xl font-bold leading-tight tracking-tight">APEX CAR RENTAL</h1><p class="text-sidebarMuted text-xs mt-1.5 font-medium">RENT A CAR LLC</p>'
+              fallback.innerHTML = '<h1 class="text-gray-900 text-xl font-bold leading-tight tracking-tight">' + COMPANY_NAME + '</h1>'
               parent.appendChild(fallback)
             }
           }}
         />
+        </div>
       </div>
     </div>
   )
@@ -74,7 +77,6 @@ import {
   TrendingDown,
   User,
   Home,
-  ClipboardList,
   BookOpen,
 } from 'lucide-react'
 
@@ -105,7 +107,7 @@ const menuSections: MenuSection[] = [
   },
   {
     id: 'bookings',
-    label: 'Bookings & Management',
+    label: 'Bookings',
     icon: Calendar,
     items: [
       { label: 'Bookings Overview', path: '/bookings', icon: List },
@@ -138,6 +140,7 @@ const menuSections: MenuSection[] = [
       { label: 'Investor Payouts', path: '/financials/management/investor-payouts', icon: CreditCard, roles: ['SUPER_ADMIN', 'ADMIN', 'FINANCE'] },
       { label: 'P&L Reports', path: '/financials/management/profit-and-loss', icon: TrendingUp, roles: ['SUPER_ADMIN', 'ADMIN', 'FINANCE'] },
       { label: 'Investor Reports', path: '/financials/management/investor-reports', icon: Building2, roles: ['SUPER_ADMIN', 'ADMIN', 'FINANCE'] },
+      { label: 'Fleet Profitability', path: '/financials/management/fleet-profitability', icon: TrendingUp, roles: ['SUPER_ADMIN', 'ADMIN', 'FINANCE'] },
     ],
     roles: ['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'SALES_AGENT', 'FINANCE', 'OPERATIONS'],
   },
@@ -147,13 +150,12 @@ const menuSections: MenuSection[] = [
     icon: Users,
     items: [
       { label: 'Customer Profiles', path: '/clients', icon: User },
-      { label: 'Manage Clients', path: '/clients', icon: ClipboardList },
     ],
     roles: ['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'SALES_AGENT', 'FINANCE', 'OPERATIONS'],
   },
   {
     id: 'investors',
-    label: 'Investor Management',
+    label: 'Investors',
     icon: Building2,
     items: [
       { label: 'Investor Overview', path: '/investors', icon: List, roles: ['SUPER_ADMIN', 'ADMIN', 'FINANCE', 'INVESTOR'] },
@@ -163,7 +165,7 @@ const menuSections: MenuSection[] = [
   },
   {
     id: 'users',
-    label: 'User & Role Management',
+    label: 'Users & Roles',
     icon: UserCog,
     items: [
       { label: 'User Profiles', path: '/users', icon: User },
@@ -230,10 +232,16 @@ export default function Sidebar({ isOpen = false, onClose }: SidebarProps) {
     return section.items.some(isItemVisible)
   }, [userRole, isItemVisible])
 
+  // Only the most specific matching menu item is active (so /financials is not
+  // highlighted together with /financials/management/...).
   const isItemActive = useCallback((path: string): boolean => {
-    if (pathname === path) return true
-    if (pathname && pathname.startsWith(path + '/')) return true
-    return false
+    if (!pathname) return false
+    const matches = (p: string) => pathname === p || pathname.startsWith(p + '/')
+    if (!matches(path)) return false
+    const longer = menuSections.some((section) =>
+      section.items.some((item) => item.path.length > path.length && matches(item.path))
+    )
+    return !longer
   }, [pathname])
 
   const isSectionActive = useCallback((section: MenuSection): boolean => {

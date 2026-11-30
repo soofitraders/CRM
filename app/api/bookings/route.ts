@@ -18,6 +18,7 @@ import { cacheQuery } from '@/lib/cache/cacheUtils'
 import { CacheKeys } from '@/lib/cache/cacheKeys'
 import { invalidateBookingCache, invalidateDashboardCache } from '@/lib/cache/cacheUtils'
 import { logger } from '@/lib/utils/performance'
+import { isObjectIdString } from '@/lib/utils/objectId'
 import { calculateBookingAmounts } from '@/lib/utils/bookingPricing'
 import { CREATE_STATUSES, startsBeforeToday, statusLabel, PAST_START_MESSAGE } from '@/lib/utils/bookingRules'
 import {
@@ -219,6 +220,17 @@ export async function POST(request: NextRequest) {
     const totalAmount = amounts.totalAmount
 
     const bookingStatus = data.status || 'PENDING'
+
+    // The customer and the car must be real records (otherwise the booking would show blank names)
+    if (!isObjectIdString(data.customer)) {
+      return NextResponse.json({ error: 'Invalid customer id' }, { status: 400 })
+    }
+    if (!isObjectIdString(data.vehicle)) {
+      return NextResponse.json({ error: 'Invalid vehicle id' }, { status: 400 })
+    }
+    if (!(await CustomerProfile.exists({ _id: data.customer }))) {
+      return NextResponse.json({ error: 'Customer not found' }, { status: 404 })
+    }
 
     // The car must exist and must not already be booked for these dates
     const carForBooking = await Vehicle.findById(data.vehicle).select('plateNumber brand model').lean()

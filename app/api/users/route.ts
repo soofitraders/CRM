@@ -115,6 +115,14 @@ export async function POST(request: NextRequest) {
     const body = await request.json()
     const data = createUserSchema.parse(body)
 
+    // Only a SUPER_ADMIN can create another SUPER_ADMIN
+    if (data.role === 'SUPER_ADMIN' && user.role !== 'SUPER_ADMIN') {
+      return NextResponse.json(
+        { error: 'Only a Super Admin can create a Super Admin account' },
+        { status: 403 }
+      )
+    }
+
     // Check if user with email already exists
     const existingUser = await User.findOne({ email: data.email })
     if (existingUser) {

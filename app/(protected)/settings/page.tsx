@@ -1,5 +1,6 @@
 'use client'
 
+import { COMPANY_NAME } from '@/lib/constants/brand'
 import { useState, useEffect } from 'react'
 import { useSession } from 'next-auth/react'
 import SectionCard from '@/components/ui/SectionCard'
@@ -25,7 +26,7 @@ interface NotificationPreferences {
 export default function SettingsPage() {
   const { data: session } = useSession()
   const [settings, setSettings] = useState<Settings>({
-    companyName: 'Apex Car Rental',
+    companyName: COMPANY_NAME,
     logoUrl: '/logo.png',
     invoiceLogoUrl: '/logo.png',
     defaultCurrency: 'AED',

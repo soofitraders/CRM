@@ -61,9 +61,10 @@ export async function GET(request: NextRequest) {
     // Prepare export data
     const exportData = [
       // Summary
-      { metric: 'Total Revenue', value: pnlData.revenue.total },
+      { metric: 'Total Revenue (excl. VAT)', value: pnlData.revenue.total },
       { metric: 'Total COGS', value: pnlData.cogs.total },
       { metric: 'Total Operating Expenses', value: pnlData.opex.total },
+      { metric: 'Vehicle purchases (capital, not in profit)', value: pnlData.capital?.vehiclePurchases || 0 },
       { metric: 'Gross Profit', value: pnlData.profit.grossProfit },
       { metric: 'Net Profit', value: pnlData.profit.netProfit },
       { metric: 'Gross Profit Margin %', value: pnlData.profit.grossMargin },

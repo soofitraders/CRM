@@ -88,6 +88,8 @@ ExpenseCategorySchema.statics.ensureDefaultCategories = async function () {
       { code: 'INVESTOR_PAYOUTS', name: 'Investor Payouts', type: 'COGS' as ExpenseCategoryType },
       { code: 'FINES', name: 'Fines & Government Fees', type: 'COGS' as ExpenseCategoryType },
       { code: 'VEHICLE_PURCHASE', name: 'Vehicle Purchase', type: 'COGS' as ExpenseCategoryType },
+      { code: 'TAXES_FEES', name: 'Taxes & Fees', type: 'COGS' as ExpenseCategoryType },
+      { code: 'INSURANCE_REGISTRATION', name: 'Insurance & Registration', type: 'COGS' as ExpenseCategoryType },
     ]
 
     for (const cat of defaultCategories) {

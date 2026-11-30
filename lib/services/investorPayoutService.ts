@@ -13,8 +13,48 @@ import { startOfDay, endOfDay } from 'date-fns'
 import { format } from 'date-fns'
 import type { IUser } from '@/lib/models/User'
 import { logger } from '@/lib/utils/performance'
+import { calculateBookingAmounts, bookingTaxPercent } from '@/lib/utils/bookingPricing'
 
 const DEFAULT_COMMISSION_PERCENT = 20
+
+/** Business-rule violation: routes map `status` (400/409) to the HTTP response. */
+export class PayoutRuleError extends Error {
+  status: number
+  constructor(message: string, status = 409) {
+    super(message)
+    this.name = 'PayoutRuleError'
+    this.status = status
+  }
+}
+
+/** Allowed status transitions. PAID and CANCELLED are final. */
+const PAYOUT_TRANSITIONS: Record<string, string[]> = {
+  DRAFT: ['PENDING', 'PAID', 'CANCELLED'],
+  PENDING: ['PAID', 'CANCELLED'],
+  PAID: [],
+  CANCELLED: [],
+}
+
+/** Payouts in these statuses reserve their period for the investor. */
+const ACTIVE_PAYOUT_STATUSES = ['DRAFT', 'PENDING', 'PAID']
+
+async function findOverlappingPayouts(
+  investorId: string,
+  periodFrom: Date,
+  periodTo: Date,
+  extra: Record<string, unknown> = {},
+  statuses: string[] = ACTIVE_PAYOUT_STATUSES
+) {
+  return InvestorPayout.find({
+    investor: investorId,
+    status: { $in: statuses },
+    periodFrom: { $lte: periodTo },
+    periodTo: { $gte: periodFrom },
+    ...extra,
+  })
+    .select('periodFrom periodTo status')
+    .lean()
+}
 
 export type InvestorPayoutPreview = {
   investorId: string
@@ -56,7 +96,8 @@ export async function calculateInvestorPayoutPreview(params: {
   }
 
   // Load investor profile
-  const investorProfile = await InvestorProfile.findById(investorId)
+  const investorProfile: any = await InvestorProfile.findById(investorId)
+    .select('+commissionPercent')
     .populate('user', 'name email')
     .lean()
 
@@ -65,6 +106,10 @@ export async function calculateInvestorPayoutPreview(params: {
   }
 
   const investorUser = investorProfile.user as any
+  // This investor's own commission, or the 20% default when none is set (so nothing changes
+  // for investors that have no commission recorded)
+  const investorCommissionPercent: number =
+    typeof investorProfile.commissionPercent === 'number' ? investorProfile.commissionPercent : DEFAULT_COMMISSION_PERCENT
   const investorName = investorUser?.name || 'Unknown Investor'
 
   // Find all vehicles owned by this investor
@@ -92,7 +137,7 @@ export async function calculateInvestorPayoutPreview(params: {
       periodTo,
       branchId,
       totalRevenue: 0,
-      commissionPercent: DEFAULT_COMMISSION_PERCENT,
+      commissionPercent: investorCommissionPercent,
       commissionAmount: 0,
       netPayout: 0,
       breakdown: [],
@@ -123,26 +168,52 @@ export async function calculateInvestorPayoutPreview(params: {
     vehicleRevenueMap.set(String(vehicle._id), { bookingsCount: 0, revenue: 0 })
   })
 
-  // Get invoices for these bookings (don't filter by issueDate, use booking dates instead)
+  // Revenue for the payout is the rental income BEFORE VAT (VAT belongs to the government) and
+  // without the refundable deposit. This is the same amount the Fleet Profitability report uses.
+  // Old invoices may store the booking link as text, so look for both forms.
   const bookingIds = bookings.map((b) => b._id)
-  const invoices = await Invoice.find({
-    booking: { $in: bookingIds },
-    status: { $in: ['ISSUED', 'PAID'] },
-  }).lean()
+  const invoices: any[] = bookingIds.length
+    ? await (Invoice.collection as any)
+        .find({
+          // every invoice of these bookings, whatever its status (see the rule below)
+          booking: { $in: [...bookingIds, ...bookingIds.map((id: any) => String(id))] },
+        })
+        .project({ booking: 1, items: 1, subtotal: 1, status: 1 })
+        .toArray()
+    : []
 
   logger.log(`[InvestorPayout] Found ${invoices.length} invoices for ${bookings.length} bookings`)
 
-  // Create a map of booking ID to invoice total
+  // booking -> invoiced amount before VAT (every line except the deposit line)
+  // RULE for each booking:
+  //   - has an Issued/Paid invoice -> its invoiced amount before VAT
+  //   - has invoices, but only Void (or still Draft) ones -> earns nothing, not counted
+  //   - has no invoice at all -> the booking priced before VAT
+  // (Looking only at Issued/Paid invoices used to send a booking with a voided invoice to the
+  // last case, so the investor was paid for a cancelled invoice.)
+  const bookingsWithAnyInvoice = new Set<string>()
   const invoiceMap = new Map<string, number>()
   invoices.forEach((invoice: any) => {
     const bookingId = String(invoice.booking)
-    invoiceMap.set(bookingId, (invoiceMap.get(bookingId) || 0) + (invoice.total || 0))
+    bookingsWithAnyInvoice.add(bookingId)
+    if (invoice.status !== 'ISSUED' && invoice.status !== 'PAID') return
+    const lines: any[] = Array.isArray(invoice.items) ? invoice.items : []
+    const net = lines.length
+      ? lines
+          .filter((l) => !String(l.label || '').toLowerCase().includes('deposit'))
+          .reduce((sum, l) => sum + (Number(l.amount) || 0), 0)
+      : Number(invoice.subtotal) || 0
+    invoiceMap.set(bookingId, (invoiceMap.get(bookingId) || 0) + net)
   })
 
   // Calculate revenue per vehicle based on bookings
   bookings.forEach((booking: any) => {
     const vehicle = booking.vehicle as any
     const vehicleId = String(vehicle?._id || booking.vehicle)
+
+    // invoiced, but only with Void/Draft invoices: nothing earned, so not part of this payout
+    const bookingKey = String(booking._id)
+    if (bookingsWithAnyInvoice.has(bookingKey) && !invoiceMap.has(bookingKey)) return
 
     if (!vehicleRevenueMap.has(vehicleId)) {
       vehicleRevenueMap.set(vehicleId, { bookingsCount: 0, revenue: 0 })
@@ -151,9 +222,19 @@ export async function calculateInvestorPayoutPreview(params: {
     const vehicleData = vehicleRevenueMap.get(vehicleId)!
     vehicleData.bookingsCount += 1
 
-    // Use invoice total if available, otherwise use booking totalAmount
+    // Invoiced amount before VAT if there is an invoice, otherwise the booking priced before VAT
     const bookingId = String(booking._id)
-    const revenue = invoiceMap.get(bookingId) || (booking.totalAmount || 0)
+    let revenue = invoiceMap.get(bookingId)
+    if (revenue === undefined) {
+      revenue = calculateBookingAmounts({
+        rentalType: booking.rentalType ?? 'DAILY',
+        baseRate: Number(booking.baseRate) || 0,
+        discounts: Number(booking.discounts) || 0,
+        taxPercent: bookingTaxPercent(booking),
+        startDateTime: booking.startDateTime,
+        endDateTime: booking.endDateTime,
+      }).subtotal
+    }
     vehicleData.revenue += revenue
   })
 
@@ -177,8 +258,7 @@ export async function calculateInvestorPayoutPreview(params: {
 
   // Calculate totals
   const totalRevenue = breakdown.reduce((sum, item) => sum + item.revenue, 0)
-  // Note: InvestorProfile doesn't have commissionPercent field, using default
-  const commissionPercent = DEFAULT_COMMISSION_PERCENT
+  const commissionPercent = investorCommissionPercent
   const commissionAmount = (totalRevenue * commissionPercent) / 100
   const netPayout = totalRevenue - commissionAmount
 
@@ -221,6 +301,19 @@ export async function createInvestorPayoutWithExpenseAndPayment(
 ) {
   await connectDB()
 
+  if (input.periodFrom > input.periodTo) {
+    throw new PayoutRuleError('Period From must be on or before Period To', 400)
+  }
+
+  // Never pay the same earnings twice: reject overlap with any non-cancelled payout
+  const overlapping = await findOverlappingPayouts(input.investorId, input.periodFrom, input.periodTo)
+  if (overlapping.length > 0) {
+    const o: any = overlapping[0]
+    throw new PayoutRuleError(
+      `This investor already has a ${String(o.status).toLowerCase()} payout for ${new Date(o.periodFrom).toISOString().slice(0, 10)} to ${new Date(o.periodTo).toISOString().slice(0, 10)} that overlaps this period. Cancel it first or choose a non-overlapping period.`
+    )
+  }
+
   // Ensure default categories exist
   await ExpenseCategory.ensureDefaultCategories()
 
@@ -239,7 +332,7 @@ export async function createInvestorPayoutWithExpenseAndPayment(
   })
 
   if (preview.netPayout <= 0) {
-    throw new Error('Net payout must be greater than zero')
+    throw new PayoutRuleError('Net payout must be greater than zero for this period (no payable revenue found)', 400)
   }
 
   // Format period for description
@@ -301,6 +394,21 @@ export async function createInvestorPayoutWithExpenseAndPayment(
     createdBy: currentUser._id,
   })
 
+  // Race guard: if a concurrent request created an overlapping payout first
+  // (smaller _id), roll this one back so only one survives.
+  const concurrent = await findOverlappingPayouts(
+    input.investorId,
+    input.periodFrom,
+    input.periodTo,
+    { _id: { $lt: payout._id } }
+  )
+  if (concurrent.length > 0) {
+    await InvestorPayout.deleteOne({ _id: payout._id })
+    await Expense.deleteOne({ _id: expense._id })
+    if (paymentId) await Payment.deleteOne({ _id: paymentId })
+    throw new PayoutRuleError('An overlapping payout for this investor was just created. Please refresh and review it.')
+  }
+
   // Update expense with payout reference
   await Expense.findByIdAndUpdate(expense._id, {
     investorPayout: payout._id,
@@ -349,7 +457,44 @@ export async function updateInvestorPayoutStatus(
     .lean()
 
   if (!payout) {
-    throw new Error('Investor payout not found')
+    throw new PayoutRuleError('Investor payout not found', 404)
+  }
+
+  // Enforce status rules in the service so every caller (PATCH, DELETE) is covered
+  const currentStatus = String((payout as any).status)
+  if (updates.status && updates.status !== currentStatus) {
+    const allowed = PAYOUT_TRANSITIONS[currentStatus] || []
+    if (!allowed.includes(updates.status)) {
+      throw new PayoutRuleError(
+        currentStatus === 'PAID'
+          ? 'A paid payout is final and cannot be changed, cancelled or deleted. Contact an administrator to reverse it.'
+          : `Cannot change a ${currentStatus.toLowerCase()} payout to ${updates.status.toLowerCase()}`
+      )
+    }
+  }
+  if ((currentStatus === 'PAID' || currentStatus === 'CANCELLED') && updates.paymentInfo) {
+    throw new PayoutRuleError(`Payment details of a ${currentStatus.toLowerCase()} payout cannot be changed`)
+  }
+
+  // Moving a payout forward (Pending / Paid) must not double-pay days that another Pending or
+  // Paid payout of the same investor already covers. (A Draft is only a proposal, so it is
+  // checked here, when it becomes real money, not when it is created.)
+  if (updates.status && updates.status !== currentStatus && (updates.status === 'PENDING' || updates.status === 'PAID')) {
+    const investorRef: any = (payout as any).investor
+    const investorKey = String(investorRef?._id ?? investorRef)
+    const clash: any[] = await findOverlappingPayouts(
+      investorKey,
+      new Date((payout as any).periodFrom),
+      new Date((payout as any).periodTo),
+      { _id: { $ne: (payout as any)._id } },
+      ['PENDING', 'PAID']
+    )
+    if (clash.length > 0) {
+      const c = clash[0]
+      throw new PayoutRuleError(
+        `This payout cannot be marked ${updates.status.toLowerCase()}: it overlaps a ${String(c.status).toLowerCase()} payout for ${new Date(c.periodFrom).toISOString().slice(0, 10)} to ${new Date(c.periodTo).toISOString().slice(0, 10)}, so the same days would be paid twice. Cancel this payout or the other one first.`
+      )
+    }
   }
 
   // Update payout status

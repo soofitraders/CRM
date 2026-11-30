@@ -297,6 +297,15 @@ export default function InvoiceDetailPage() {
 
   const handleTransactionMethodChange = async (transactionMethod: 'CASH' | 'BANK_TRANSFER') => {
     if (!invoice) return
+    if (transactionMethod === (invoice.transactionMethod || 'CASH')) return
+    const label = (m: string) => (m === 'BANK_TRANSFER' ? 'Bank Transfer' : 'Cash')
+    if (
+      !window.confirm(
+        `Change the payment method of invoice ${invoice.invoiceNumber} from ${label(invoice.transactionMethod || 'CASH')} to ${label(transactionMethod)}?`
+      )
+    ) {
+      return
+    }
     // Optimistic UI update
     setInvoice({ ...invoice, transactionMethod })
     setIsSavingTransactionMethod(true)
@@ -545,11 +554,11 @@ export default function InvoiceDetailPage() {
                 return (
                   <tr 
                     key={index} 
-                    className={`border-b border-borderSoft ${isDeposit ? 'bg-green-500/5' : ''}`}
+                    className={`border-b border-borderSoft ${isDeposit && item.amount !== 0 ? 'bg-green-500/5' : ''}`}
                   >
                     <td className="py-3 px-4 text-bodyText">
                       {item.label}
-                      {isDeposit && (
+                      {isDeposit && item.amount !== 0 && (
                         <span className="ml-2 text-xs text-green-600 font-medium">(Payment Received)</span>
                       )}
                     </td>

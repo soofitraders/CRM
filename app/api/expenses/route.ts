@@ -223,6 +223,9 @@ export async function POST(request: NextRequest) {
     if (!isObjectIdString(category)) {
       return NextResponse.json({ error: 'Invalid category id' }, { status: 400 })
     }
+    if (!(await ExpenseCategory.exists({ _id: category }))) {
+      return NextResponse.json({ error: 'Category not found' }, { status: 404 })
+    }
     if (vehicle) {
       if (!isObjectIdString(vehicle)) {
         return NextResponse.json({ error: 'Invalid vehicle id' }, { status: 400 })

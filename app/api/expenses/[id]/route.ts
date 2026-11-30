@@ -170,6 +170,9 @@ export async function PATCH(
     if (category !== undefined && category && !isObjectIdString(category)) {
       return NextResponse.json({ error: 'Invalid category id' }, { status: 400 })
     }
+    if (category && !(await ExpenseCategory.exists({ _id: category }))) {
+      return NextResponse.json({ error: 'Category not found' }, { status: 404 })
+    }
     if (vehicle) {
       if (!isObjectIdString(vehicle)) {
         return NextResponse.json({ error: 'Invalid vehicle id' }, { status: 400 })

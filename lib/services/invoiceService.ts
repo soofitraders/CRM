@@ -83,6 +83,77 @@ async function generateInvoiceNumber(): Promise<string> {
 }
 
 /**
+ * Build the invoice lines and amounts from a booking (single source of truth for the price).
+ * Base rate is the price per rental unit (day / week / month); units come from the dates.
+ *
+ * The refundable deposit is NOT part of what the customer is billed: it is shown as an
+ * information line (amount 0) so the invoice total always equals the booking total.
+ */
+function buildInvoiceFigures(booking: any, vehicle: any) {
+  const taxPercent = bookingTaxPercent(booking)
+  const amounts = calculateBookingAmounts({
+    rentalType: booking.rentalType,
+    baseRate: booking.baseRate || 0,
+    discounts: booking.discounts || 0,
+    taxPercent,
+    startDateTime: booking.startDateTime,
+    endDateTime: booking.endDateTime,
+  })
+
+  const items: Array<{ label: string; amount: number }> = [
+    {
+      label: `Rental - ${vehicle?.brand || ''} ${vehicle?.model || ''} (${booking.rentalType}) - ${formatRentalUnits(booking.rentalType, amounts.units)} @ ${(booking.baseRate || 0).toFixed(2)} AED/${rentalUnitName(booking.rentalType)}`,
+      amount: amounts.rentalAmount,
+    },
+  ]
+  if (booking.discounts > 0) {
+    items.push({ label: 'Discount', amount: -Math.abs(booking.discounts) })
+  }
+  if (booking.depositAmount > 0) {
+    items.push({
+      label: `Refundable security deposit held: AED ${Number(booking.depositAmount).toFixed(2)} (not billed, returned at check-in)`,
+      amount: 0,
+    })
+  }
+
+  // VAT on rental - discount (the deposit line is 0 and never taxed)
+  const taxableSubtotal = items.reduce((sum, item) => sum + item.amount, 0)
+  const taxAmount = Math.max(0, Math.round(((taxableSubtotal * taxPercent) / 100) * 100) / 100)
+  const finalSubtotal = taxableSubtotal
+  const total = finalSubtotal + taxAmount
+  return { items, finalSubtotal, taxAmount, total }
+}
+
+/**
+ * When a booking's price changes, rebuild its unpaid auto-generated invoice so the customer is
+ * billed the current amount. PAID invoices are never touched (callers must stop the change),
+ * and manually edited / custom invoices (first line is not "Rental - ...") are left alone.
+ * Returns the invoice number if one was updated.
+ */
+export async function syncOpenInvoiceWithBooking(bookingId: string): Promise<string | null> {
+  await connectDB()
+  const oid = new mongoose.Types.ObjectId(bookingId)
+  const invoice: any = await Invoice.collection.findOne({
+    booking: { $in: [oid, String(bookingId)] } as any,
+    status: { $in: ['ISSUED', 'DRAFT'] },
+  })
+  if (!invoice) return null
+  const firstLabel = String(invoice.items?.[0]?.label || '')
+  if (!firstLabel.startsWith('Rental - ')) return null
+
+  const booking = await Booking.findById(bookingId)
+    .populate('vehicle', 'plateNumber brand model')
+    .lean()
+  if (!booking) return null
+  const { items, finalSubtotal, taxAmount, total } = buildInvoiceFigures(booking as any, (booking as any).vehicle)
+  await Invoice.collection.updateOne(
+    { _id: invoice._id },
+    { $set: { items, subtotal: Math.max(0, finalSubtotal), taxAmount, total: Math.max(0, total), updatedAt: new Date() } }
+  )
+  return String(invoice.invoiceNumber)
+}
+
+/**
  * Create an invoice from a booking
  */
 export async function createInvoiceFromBooking(bookingId: string): Promise<any> {
@@ -110,69 +181,8 @@ export async function createInvoiceFromBooking(bookingId: string): Promise<any> 
       throw new Error('Vehicle not found')
     }
 
-    // The booking is the single source of truth for the price. The invoice is
-    // built from the same calculation the booking uses: base rate is the price
-    // per rental unit (day / week / month), units come from the rental type and
-    // the start/end dates.
-    const taxPercent = bookingTaxPercent(booking as any)
-    const amounts = calculateBookingAmounts({
-      rentalType: booking.rentalType as any,
-      baseRate: booking.baseRate || 0,
-      discounts: booking.discounts || 0,
-      taxPercent,
-      startDateTime: booking.startDateTime,
-      endDateTime: booking.endDateTime,
-    })
-    const lineTotal = amounts.rentalAmount
-
-    // Calculate invoice items
-    // Note: We use positive amounts and calculate subtotal separately to avoid validation issues
-    const items = [
-      {
-        label: `Rental - ${vehicle.brand || ''} ${vehicle.model || ''} (${booking.rentalType}) - ${formatRentalUnits(booking.rentalType as any, amounts.units)} @ ${(booking.baseRate || 0).toFixed(2)} AED/${rentalUnitName(booking.rentalType as any)}`,
-        amount: lineTotal,
-      },
-    ]
-
-    // Add discount as a separate line item with negative amount
-    // This is allowed in the schema but may need explicit handling
-    if (booking.discounts > 0) {
-      items.push({
-        label: 'Discount',
-        amount: -Math.abs(booking.discounts), // Ensure negative
-      })
-    }
-
-    // Add deposit as a payment/credit line item (negative amount)
-    // This shows the deposit was paid and reduces the amount due
-    if (booking.depositAmount > 0) {
-      items.push({
-        label: 'Deposit Paid',
-        amount: -Math.abs(booking.depositAmount), // Negative to show it reduces the total
-      })
-    }
-
-    // Calculate taxable amount for VAT
-    // VAT applies to: rental + fines + other charges - discounts
-    // VAT does NOT apply to: deposits (which are payments/credits)
-    // Separate items into taxable (rental, discounts) and non-taxable (deposits)
-    const taxableItems = items.filter(item => {
-      const label = item.label.toLowerCase()
-      // Deposits are non-taxable (they're payments, not charges)
-      return !label.includes('deposit')
-    })
-    const taxableSubtotal = taxableItems.reduce((sum, item) => sum + item.amount, 0)
-    
-    // VAT is calculated on the taxable subtotal (rental - discounts, excluding deposits)
-    // using the SAME tax percent the booking was priced with (so totals match).
-    const taxAmount = Math.max(0, Math.round(((taxableSubtotal * taxPercent) / 100) * 100) / 100)
-    
-    // Calculate final subtotal including all items (rental - discount - deposit)
-    const finalSubtotal = items.reduce((sum, item) => sum + item.amount, 0)
-    
-    // Total amount due = final subtotal (rental - discount - deposit) + VAT
-    // This represents the amount the customer still owes after deposit
-    const total = finalSubtotal + taxAmount
+    // The booking is the single source of truth for the price.
+    const { items, finalSubtotal, taxAmount, total } = buildInvoiceFigures(booking as any, vehicle)
 
     // Calculate dates
     const issueDate = new Date()

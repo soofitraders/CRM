@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { useSession } from 'next-auth/react'
 
 interface User {
   _id: string
@@ -17,6 +18,10 @@ interface UserFormProps {
 }
 
 export default function UserForm({ user, onSuccess, onCancel }: UserFormProps) {
+  const { data: session } = useSession()
+  const viewerIsSuperAdmin = (session?.user as any)?.role === 'SUPER_ADMIN'
+  // Non-super-admins cannot grant the role or edit a Super Admin's role (also enforced by the API)
+  const roleLocked = !viewerIsSuperAdmin && user?.role === 'SUPER_ADMIN'
   const [formData, setFormData] = useState({
     name: '',
     email: '',
@@ -167,13 +172,16 @@ export default function UserForm({ user, onSuccess, onCancel }: UserFormProps) {
           value={formData.role}
           onChange={handleChange}
           required
-          className="w-full px-4 py-2 bg-pageBg border border-borderSoft rounded-lg text-bodyText focus:outline-none focus:ring-2 focus:ring-sidebarActiveBg/20 focus:border-sidebarActiveBg/50"
+          disabled={roleLocked}
+          className="w-full px-4 py-2 bg-pageBg border border-borderSoft rounded-lg text-bodyText focus:outline-none focus:ring-2 focus:ring-sidebarActiveBg/20 focus:border-sidebarActiveBg/50 disabled:opacity-60"
         >
           <option value="MANAGER">Manager</option>
           <option value="SALES_AGENT">Sales Agent</option>
           <option value="FINANCE">Finance</option>
           <option value="ADMIN">Admin</option>
-          <option value="SUPER_ADMIN">Super Admin</option>
+          {(viewerIsSuperAdmin || user?.role === 'SUPER_ADMIN') && (
+            <option value="SUPER_ADMIN">Super Admin</option>
+          )}
           <option value="INVESTOR">Investor</option>
         </select>
         <p className="text-xs text-sidebarMuted mt-1">

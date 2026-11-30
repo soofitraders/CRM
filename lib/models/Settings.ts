@@ -1,3 +1,4 @@
+import { COMPANY_NAME } from '@/lib/constants/brand'
 import mongoose, { Schema, Document, Model } from 'mongoose'
 
 export interface ISettings extends Document {
@@ -16,7 +17,7 @@ const SettingsSchema = new Schema<ISettings>(
       type: String,
       required: [true, 'Company name is required'],
       trim: true,
-      default: 'Apex Car Rental',
+      default: COMPANY_NAME,
     },
     logoUrl: {
       type: String,

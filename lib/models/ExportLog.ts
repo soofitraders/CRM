@@ -1,6 +1,6 @@
 import mongoose, { Schema, Document, Model } from 'mongoose'
 
-export type ExportModule = 'BOOKINGS' | 'INVOICES' | 'CLIENTS' | 'VEHICLES' | 'FINANCIALS' | 'EXPENSES' | 'CUSTOM'
+export type ExportModule = 'BOOKINGS' | 'INVOICES' | 'CLIENTS' | 'VEHICLES' | 'FINANCIALS' | 'EXPENSES' | 'FLEET_PROFITABILITY' | 'CUSTOM'
 export type ExportFormat = 'CSV' | 'EXCEL' | 'PDF'
 
 export interface IExportLog extends Document {
@@ -22,7 +22,7 @@ const ExportLogSchema = new Schema<IExportLog>(
     },
     module: {
       type: String,
-      enum: ['BOOKINGS', 'INVOICES', 'CLIENTS', 'VEHICLES', 'FINANCIALS', 'EXPENSES', 'CUSTOM'],
+      enum: ['BOOKINGS', 'INVOICES', 'CLIENTS', 'VEHICLES', 'FINANCIALS', 'EXPENSES', 'FLEET_PROFITABILITY', 'CUSTOM'],
       required: true,
     },
     format: {

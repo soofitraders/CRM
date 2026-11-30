@@ -205,7 +205,7 @@ export async function POST(request: NextRequest) {
     logger.error('Error creating investor payout:', error)
     return NextResponse.json(
       { error: error.message || 'Failed to create investor payout' },
-      { status: 500 }
+      { status: error?.status || (error?.name === 'CastError' ? 400 : 500) }
     )
   }
 }

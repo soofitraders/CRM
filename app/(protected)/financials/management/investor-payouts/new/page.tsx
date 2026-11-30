@@ -309,7 +309,7 @@ export default function NewInvestorPayoutPage() {
 
               <div className="border-t border-borderSoft pt-4 space-y-3">
                 <div className="flex justify-between">
-                  <span className="text-bodyText">Total Revenue:</span>
+                  <span className="text-bodyText">Total Revenue (excluding VAT):</span>
                   <span className="font-semibold text-headingText">{formatCurrency(preview.totalRevenue)}</span>
                 </div>
                 <div className="flex justify-between">

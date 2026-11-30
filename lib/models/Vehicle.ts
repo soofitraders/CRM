@@ -28,6 +28,9 @@ export interface IVehicle extends Omit<mongoose.Document, 'model'> {
   monthlyRate: number
   currentBranch: string
   color?: string
+  /** What the car cost to buy (company) or what the investor put in. Finance roles only. */
+  purchasePrice?: number
+  purchaseDate?: Date
   createdAt: Date
   updatedAt: Date
 }
@@ -116,6 +119,17 @@ const VehicleSchema = new Schema<IVehicle>(
     insuranceExpiry: {
       type: Date,
       required: [true, 'Insurance expiry is required'],
+    },
+    // Hidden from every query unless asked for with .select('+purchasePrice +purchaseDate'),
+    // so Manager / Sales never receive a car's purchase price from the vehicle APIs
+    purchasePrice: {
+      type: Number,
+      min: [0, 'Purchase price cannot be negative'],
+      select: false,
+    },
+    purchaseDate: {
+      type: Date,
+      select: false,
     },
     dailyRate: {
       type: Number,

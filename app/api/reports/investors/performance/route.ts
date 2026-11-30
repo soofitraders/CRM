@@ -7,6 +7,7 @@ import connectDB from '@/lib/db'
 import { hasRole, getCurrentUser } from '@/lib/auth'
 import { getInvestorPerformanceReport } from '@/lib/services/investorReportService'
 import { logger } from '@/lib/utils/performance'
+import { parseInvestorReportParams } from '@/lib/utils/investorReportParams'
 
 export async function GET(request: NextRequest) {
   try {
@@ -45,10 +46,13 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    const checked = await parseInvestorReportParams(dateFrom, dateTo, actualInvestorId)
+    if ('error' in checked) return NextResponse.json({ error: checked.error }, { status: checked.status })
+
     const reportData = await getInvestorPerformanceReport({
-      dateFrom: dateFrom ? new Date(dateFrom) : undefined,
-      dateTo: dateTo ? new Date(dateTo) : undefined,
-      investorId: actualInvestorId,
+      dateFrom: checked.dateFrom,
+      dateTo: checked.dateTo,
+      investorId: checked.investorId,
       branchId,
     })
 

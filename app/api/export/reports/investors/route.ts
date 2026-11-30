@@ -10,6 +10,7 @@ import ExportLog from '@/lib/models/ExportLog'
 import { getInvestorPerformanceReport } from '@/lib/services/investorReportService'
 import { format as formatDate } from 'date-fns'
 import { logger } from '@/lib/utils/performance'
+import { parseInvestorReportParams } from '@/lib/utils/investorReportParams'
 
 export async function GET(request: NextRequest) {
   try {
@@ -49,10 +50,16 @@ export async function GET(request: NextRequest) {
 
     logger.log(`Investor report export - Format: ${format}, User: ${user.email}`)
 
+    const checked = await parseInvestorReportParams(dateFrom, dateTo, investorId)
+    if ('error' in checked) {
+      clearTimeout(timeoutId)
+      return NextResponse.json({ error: checked.error }, { status: checked.status })
+    }
+
     const reportData = await getInvestorPerformanceReport({
-      dateFrom: new Date(dateFrom),
-      dateTo: new Date(dateTo),
-      investorId,
+      dateFrom: checked.dateFrom,
+      dateTo: checked.dateTo,
+      investorId: checked.investorId,
       branchId,
     })
 

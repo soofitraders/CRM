@@ -77,6 +77,44 @@ export async function PATCH(
     const body = await request.json()
     const data = updateUserSchema.parse(body)
 
+    const isSuperAdmin = currentUser.role === 'SUPER_ADMIN'
+    const isSelf = user._id.toString() === currentUser._id.toString()
+
+    // Only a SUPER_ADMIN can modify a SUPER_ADMIN or grant the SUPER_ADMIN role
+    if (!isSuperAdmin && (user.role === 'SUPER_ADMIN' || data.role === 'SUPER_ADMIN')) {
+      return NextResponse.json(
+        { error: 'Only a Super Admin can modify Super Admin accounts or assign that role' },
+        { status: 403 }
+      )
+    }
+
+    // Nobody can change their own role
+    if (isSelf && data.role !== undefined && data.role !== user.role) {
+      return NextResponse.json(
+        { error: 'You cannot change your own role' },
+        { status: 400 }
+      )
+    }
+
+    // Never remove the last active SUPER_ADMIN (role change or deactivation)
+    if (
+      user.role === 'SUPER_ADMIN' &&
+      ((data.role !== undefined && data.role !== 'SUPER_ADMIN') ||
+        (data.status !== undefined && data.status !== 'ACTIVE'))
+    ) {
+      const others = await User.countDocuments({
+        role: 'SUPER_ADMIN',
+        status: 'ACTIVE',
+        _id: { $ne: user._id },
+      })
+      if (others === 0) {
+        return NextResponse.json(
+          { error: 'At least one active Super Admin must remain' },
+          { status: 400 }
+        )
+      }
+    }
+
     // Check if email is being updated and if it's already taken
     if (data.email && data.email !== user.email) {
       const existingUser = await User.findOne({ email: data.email })
@@ -98,6 +136,13 @@ export async function PATCH(
     }
     if (data.status !== undefined) {
       user.status = data.status
+    }
+    // Admin unlock after too many failed logins
+    if (data.unlock) {
+      await User.updateOne(
+        { _id: user._id },
+        { $set: { failedLoginAttempts: 0 }, $unset: { lockUntil: '' } }
+      )
     }
 
     await user.save()
@@ -154,6 +199,27 @@ export async function DELETE(
         { error: 'You cannot deactivate your own account' },
         { status: 400 }
       )
+    }
+
+    // Only a SUPER_ADMIN can deactivate a SUPER_ADMIN, and the last one must remain
+    if (user.role === 'SUPER_ADMIN') {
+      if (currentUser.role !== 'SUPER_ADMIN') {
+        return NextResponse.json(
+          { error: 'Only a Super Admin can deactivate a Super Admin account' },
+          { status: 403 }
+        )
+      }
+      const others = await User.countDocuments({
+        role: 'SUPER_ADMIN',
+        status: 'ACTIVE',
+        _id: { $ne: user._id },
+      })
+      if (others === 0) {
+        return NextResponse.json(
+          { error: 'At least one active Super Admin must remain' },
+          { status: 400 }
+        )
+      }
     }
 
     // Set status to INACTIVE

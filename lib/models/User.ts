@@ -22,6 +22,10 @@ export interface IUser extends Document {
   status: UserStatus
   emailNotifications?: boolean
   smsNotifications?: boolean
+  // Login protection (hidden from normal queries)
+  failedLoginAttempts?: number
+  lockUntil?: Date
+  lastFailedLoginAt?: Date
   createdAt: Date
   updatedAt: Date
 }
@@ -76,6 +80,9 @@ const UserSchema = new Schema<IUser>(
       type: Boolean,
       default: true,
     },
+    failedLoginAttempts: { type: Number, default: 0, select: false },
+    lockUntil: { type: Date, select: false },
+    lastFailedLoginAt: { type: Date, select: false },
     smsNotifications: {
       type: Boolean,
       default: false,

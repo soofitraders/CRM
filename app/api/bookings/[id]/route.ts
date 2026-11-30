@@ -9,7 +9,7 @@ import Vehicle from '@/lib/models/Vehicle'
 import User from '@/lib/models/User'
 import { updateBookingSchema } from '@/lib/validation/booking'
 import { hasRole, getCurrentUser } from '@/lib/auth'
-import { createInvoiceFromBooking, getPaidInvoiceForBooking, voidOpenInvoicesForBooking } from '@/lib/services/invoiceService'
+import { createInvoiceFromBooking, getPaidInvoiceForBooking, voidOpenInvoicesForBooking, syncOpenInvoiceWithBooking } from '@/lib/services/invoiceService'
 import { logger } from '@/lib/utils/performance'
 import { invalidateBookingCache, invalidateDashboardCache, invalidateFinancialCache } from '@/lib/cache/cacheUtils'
 import { canMoveBooking, transitionMessage, startsBeforeToday, PAST_START_MESSAGE, depositMessage } from '@/lib/utils/bookingRules'
@@ -190,6 +190,18 @@ export async function PATCH(
       endChanged
     const depositChanged = data.depositAmount !== undefined && !sameNum(data.depositAmount, booking.depositAmount)
 
+    // A booking whose invoice is already PAID can't be re-priced here: the customer has paid the
+    // old amount, so the difference has to be handled by finance (refund / extra invoice).
+    if (priceChanged) {
+      const paidInvoice = await getPaidInvoiceForBooking(String(booking._id))
+      if (paidInvoice) {
+        return NextResponse.json(
+          { error: `The price or dates cannot be changed: invoice ${paidInvoice.invoiceNumber} is already PAID. Please contact finance to refund or re-invoice the difference first.` },
+          { status: 409 }
+        )
+      }
+    }
+
     // 3) Moving the start date into the past needs an Admin (only when the start really changed)
     if (startChanged && startsBeforeToday(data.startDateTime as any) && !hasRole(user, ['SUPER_ADMIN', 'ADMIN'])) {
       return NextResponse.json({ error: PAST_START_MESSAGE }, { status: 400 })
@@ -309,6 +321,16 @@ export async function PATCH(
     }
 
     await booking.save()
+
+    // Keep the unpaid invoice in step with the new price
+    if (pricingChanged) {
+      try {
+        const updated = await syncOpenInvoiceWithBooking(String(booking._id))
+        if (updated) invalidateFinancialCache()
+      } catch (syncError) {
+        logger.error('Error syncing invoice with booking price:', syncError)
+      }
+    }
 
     // A cancelled booking must not keep an open invoice (it would still count as sales / money owed)
     if (data.status === 'CANCELLED' && statusBefore !== 'CANCELLED') {

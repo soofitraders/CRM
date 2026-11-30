@@ -125,6 +125,28 @@ export async function GET(request: Request) {
       const allBookings = await Booking.find(vLink).lean();
       const allBookingIds = allBookings.map((b: any) => b._id);
 
+      // Customer names. A booking only stores a link to the customer profile (no name field), so
+      // look the names up once for all of this car's bookings.
+      const customerNameById = new Map<string, string>();
+      try {
+        const CustomerProfile = (await import('@/lib/models/CustomerProfile')).default;
+        await import('@/lib/models/User'); // registered for populate('user')
+        const customerIds = Array.from(new Set(
+          allBookings.map((b: any) => (b.customer ? String(b.customer) : '')).filter(Boolean)
+        )).filter((id) => mongoose.Types.ObjectId.isValid(id));
+        if (customerIds.length > 0) {
+          const profiles: any[] = await (CustomerProfile as any)
+            .find({ _id: { $in: customerIds } })
+            .select('user')
+            .populate('user', 'name')
+            .lean();
+          for (const cp of profiles) {
+            if (cp?.user?.name) customerNameById.set(String(cp._id), String(cp.user.name));
+          }
+        }
+      } catch { /* names are a nicety: the report still works without them */ }
+      const customerNameOf = (b: any): string => (b?.customer ? customerNameById.get(String(b.customer)) ?? '' : '');
+
       // ── PERIOD BOOKINGS ───────────────────────────────────────────────
       // Filter in memory so we can apply inclusive overlap logic across varied schemas.
       const periodBookings = allBookings.filter((booking: any) => {
@@ -156,6 +178,10 @@ export async function GET(request: Request) {
         const hasRate = b.baseRate !== undefined && b.baseRate !== null && !!startField;
         let rentalDays: number;
         let amount: number;
+        // The part of the booking amount that is income (before VAT) and the VAT part
+        let subtotalAmount = 0;
+        let vatAmount = 0;
+        let bookingTaxPercentValue = 0;
         if (hasRate) {
           const priced = calculateBookingAmounts({
             rentalType: b.rentalType ?? 'DAILY',
@@ -167,9 +193,13 @@ export async function GET(request: Request) {
           });
           rentalDays = priced.units;
           amount = priced.totalAmount;
+          subtotalAmount = priced.subtotal;
+          vatAmount = priced.taxAmount;
+          bookingTaxPercentValue = bookingTaxPercent(b);
         } else {
           rentalDays = storedDays > 0 ? storedDays : calcDays(startField, endField);
           amount = safeNum(f(b, 'totalAmount','amount','rentAmount','price','totalRent','totalCost')) * rentalDays;
+          subtotalAmount = amount; // other schemas: VAT is unknown, so the amount is used as is
         }
         const dailyAmount = hasRate ? safeNum(b.baseRate) : amount / Math.max(1, rentalDays);
         const paidDaily = safeNum(f(b, 'paidAmount','amountPaid','paid','paymentReceived'));
@@ -185,13 +215,16 @@ export async function GET(request: Request) {
         return {
           bookingId: b._id.toString(),
           bookingNumber: safeStr(f(b, 'bookingNumber','bookingId','reference')),
-          customerName: safeStr(f(b, 'customerName','clientName','guestName')),
+          customerName: safeStr(f(b, 'customerName','clientName','guestName')) || customerNameOf(b),
           customerId: (f(b, 'customerId','customer','clientId') ?? '').toString(),
           startDate: startField ? new Date(startField).toISOString() : null,
           endDate: endField ? new Date(endField).toISOString() : null,
           rentalDays,
           dailyAmount,
           totalAmount: isCancelled ? 0 : amount,
+          subtotalAmount: isCancelled ? 0 : subtotalAmount,
+          vatAmount: isCancelled ? 0 : vatAmount,
+          taxPercent: bookingTaxPercentValue,
           paidAmount: isCancelled ? 0 : (isPaid ? amount : paidAmt),
           dueAmount: isCancelled || isPaid ? 0 : dueAmt,
           isCancelled,
@@ -246,14 +279,24 @@ export async function GET(request: Request) {
         const startF = f(inv, 'startDate','from','rentalStart','checkIn','pickupDate');
         const endF = f(inv, 'endDate','to','rentalEnd','checkOut','returnDate');
         const days = safeNum(f(inv, 'days','rentalDays','duration','numberOfDays')) || calcDays(startF, endF);
+        // Revenue part of the invoice (before VAT, deposit line left out). The VAT stays inside
+        // totalAmount / dueAmount: what a customer owes still includes VAT.
+        const vat = safeNum(f(inv, 'taxAmount','tax','vat','vatAmount'));
+        const lines: any[] = Array.isArray(inv.items) ? inv.items : [];
+        const revenueExVat = lines.length > 0
+          ? lines.filter((l: any) => !String(l?.label ?? '').toLowerCase().includes('deposit'))
+                 .reduce((sum: number, l: any) => sum + safeNum(l?.amount), 0)
+          : Math.max(0, total - vat);
         return {
           invoiceId: inv._id.toString(),
           invoiceNumber: safeStr(f(inv, 'invoiceNumber','invoiceNo','number','reference','code')),
           bookingId: (f(inv, 'bookingId','booking') ?? '').toString(),
-          customerName: safeStr(f(inv, 'customerName','clientName','guestName')),
+          customerName: safeStr(f(inv, 'customerName','clientName','guestName')) || (bookingById.get(String(f(inv, 'bookingId','booking') ?? ''))?.customerName ?? ''),
           status,
           isPaid, isOverdue, isPending,
           totalAmount: total,
+          revenueExVat,
+          vatAmount: vat,
           paidAmount: isPaid ? total : paid,
           dueAmount: isPaid ? 0 : due,
           rentalDays: days,
@@ -305,9 +348,11 @@ export async function GET(request: Request) {
         return {
         paymentId: p._id.toString(),
         amount: safeNum(f(p, 'amount','totalAmount','paidAmount','receivedAmount')),
+        amountExVat: safeNum(f(p, 'amount','totalAmount','paidAmount','receivedAmount')) / (1 + safeNum(booking?.taxPercent) / 100),
         date: safeDate(f(p, 'date','paymentDate','paidAt','createdAt'))?.toISOString(),
         method: safeStr(f(p, 'paymentMethod','method','type','mode'), 'Cash'),
         bookingId,
+        customerName: booking?.customerName ?? '',
         startDate: booking?.startDate ?? null,
         endDate: booking?.endDate ?? null,
         rentalDays: booking?.rentalDays ?? 0,
@@ -399,9 +444,19 @@ export async function GET(request: Request) {
       // show more than "All Time" because it had no invoice and fell back to booking amounts).
       // A vehicle with no invoices at all falls back to payments, then to booking amounts.
       const vehicleHasInvoices = processedInvoices.some((i) => i.totalAmount > 0);
-      const totalRevenue = vehicleHasInvoices ? totalInvoiced
-                         : totalPayments > 0 ? totalPayments
-                         : totalEarnings;
+      // REVENUE = income BEFORE VAT (VAT belongs to the government). What customers paid or still
+      // owe ("received" / "outstanding" below) keeps VAT, because that is the real money.
+      const revenueFromInvoices = selectedInvoices.reduce((s, i) => s + i.revenueExVat, 0);
+      const vatFromInvoices = selectedInvoices.reduce((s, i) => s + i.vatAmount, 0);
+      const revenueFromPayments = selectedPayments.reduce((s, p) => s + p.amountExVat, 0);
+      const revenueFromBookings = selectedBookingDetails.reduce((s, b) => s + b.subtotalAmount, 0);
+      const vatFromBookings = selectedBookingDetails.reduce((s, b) => s + b.vatAmount, 0);
+      const totalRevenue = vehicleHasInvoices ? revenueFromInvoices
+                         : totalPayments > 0 ? revenueFromPayments
+                         : revenueFromBookings;
+      const totalVat = vehicleHasInvoices ? vatFromInvoices
+                     : totalPayments > 0 ? Math.max(0, totalPayments - revenueFromPayments)
+                     : vatFromBookings;
 
       const totalReceived = vehicleHasInvoices ? totalInvPaid : paidPayAmt;
       const totalOutstanding = vehicleHasInvoices ? totalInvDue : pendingPayAmt;
@@ -464,6 +519,8 @@ export async function GET(request: Request) {
         // ── Financial Summary ─────────────────────────────────────────
         financial: {
           totalRevenue: Math.round(totalRevenue * 100) / 100,
+          revenueExcludesVat: true,
+          totalVat: Math.round(totalVat * 100) / 100,
           totalReceived: Math.round(totalReceived * 100) / 100,
           totalOutstanding: Math.round(totalOutstanding * 100) / 100,
           totalExpenses: Math.round(totalExpenses * 100) / 100,
@@ -484,7 +541,7 @@ export async function GET(request: Request) {
           totalBookings: periodBookings.length,
           totalRentalDays: periodRentalDays,
           utilizationPercent: utilizationPct,
-          totalRevenue: Math.round(periodBookingDetails.reduce((s,b)=>s+b.totalAmount,0)*100)/100,
+          totalRevenue: Math.round(periodBookingDetails.reduce((s,b)=>s+b.subtotalAmount,0)*100)/100,
           totalPaid: Math.round(periodBookingDetails.reduce((s,b)=>s+b.paidAmount, 0)*100)/100,
           totalDue: Math.round(periodBookingDetails.reduce((s,b)=>s+b.dueAmount, 0)*100)/100,
         },

@@ -6,6 +6,8 @@ import { hasRole, getCurrentUser } from '@/lib/auth'
 import MaintenanceRecord from '@/lib/models/MaintenanceRecord'
 import { completeMaintenance } from '@/lib/services/maintenanceService'
 import { logger } from '@/lib/utils/performance'
+import Expense from '@/lib/models/Expense'
+import { invalidateFinancialCache } from '@/lib/cache/cacheUtils'
 
 export async function GET(
   request: NextRequest,
@@ -106,6 +108,22 @@ export async function PATCH(
       return NextResponse.json({ error: 'Maintenance record not found' }, { status: 404 })
     }
 
+    // Keep the linked expense in step with the job's cost (otherwise Expenses and the P&L keep
+    // the old amount). A cost of 0 removes the expense, as no money was spent.
+    if (body.cost !== undefined) {
+      try {
+        const newCost = Number(body.cost) || 0
+        if (newCost > 0) {
+          await Expense.updateMany({ maintenanceRecord: params.id, isDeleted: false }, { amount: newCost })
+        } else {
+          await Expense.updateMany({ maintenanceRecord: params.id, isDeleted: false }, { isDeleted: true })
+        }
+        invalidateFinancialCache()
+      } catch (syncError) {
+        logger.error('Error syncing maintenance expense:', syncError)
+      }
+    }
+
     return NextResponse.json({ record })
   } catch (error: any) {
     logger.error('Error updating maintenance record:', error)
@@ -141,6 +159,14 @@ export async function DELETE(
 
     if (!record) {
       return NextResponse.json({ error: 'Maintenance record not found' }, { status: 404 })
+    }
+
+    // The job is gone, so its expense must not stay behind as an orphan
+    try {
+      await Expense.updateMany({ maintenanceRecord: params.id, isDeleted: false }, { isDeleted: true })
+      invalidateFinancialCache()
+    } catch (syncError) {
+      logger.error('Error removing maintenance expense:', syncError)
     }
 
     return NextResponse.json({ message: 'Maintenance record deleted successfully' })

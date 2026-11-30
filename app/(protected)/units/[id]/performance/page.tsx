@@ -95,9 +95,9 @@ export default function VehiclePerformanceTab() {
       {/* ── TOP SUMMARY CARDS ──────────────────────────────────────────── */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {[
-          { label: 'Total Revenue', value: fmtAED(fin.totalRevenue), sub: `${bk.total ?? 0} bookings`, color: 'text-blue-700', bg: 'bg-blue-50', border: 'border-blue-100' },
-          { label: 'Amount Received', value: fmtAED(fin.totalReceived), sub: `${bk.paid ?? 0} paid`, color: 'text-emerald-700', bg: 'bg-emerald-50', border: 'border-emerald-100' },
-          { label: 'Outstanding', value: fmtAED(fin.totalOutstanding), sub: `${(inv.pendingCount ?? 0) + (inv.overdueCount ?? 0)} unpaid`, color: (fin.totalOutstanding ?? 0) > 0 ? 'text-orange-700' : 'text-gray-500', bg: (fin.totalOutstanding ?? 0) > 0 ? 'bg-orange-50' : 'bg-gray-50', border: (fin.totalOutstanding ?? 0) > 0 ? 'border-orange-100' : 'border-gray-100' },
+          { label: 'Total Revenue (excl. VAT)', value: fmtAED(fin.totalRevenue), sub: `${bk.total ?? 0} bookings`, color: 'text-blue-700', bg: 'bg-blue-50', border: 'border-blue-100' },
+          { label: 'Amount Received (incl. VAT)', value: fmtAED(fin.totalReceived), sub: `${bk.paid ?? 0} paid`, color: 'text-emerald-700', bg: 'bg-emerald-50', border: 'border-emerald-100' },
+          { label: 'Outstanding (incl. VAT)', value: fmtAED(fin.totalOutstanding), sub: `${(inv.pendingCount ?? 0) + (inv.overdueCount ?? 0)} unpaid`, color: (fin.totalOutstanding ?? 0) > 0 ? 'text-orange-700' : 'text-gray-500', bg: (fin.totalOutstanding ?? 0) > 0 ? 'bg-orange-50' : 'bg-gray-50', border: (fin.totalOutstanding ?? 0) > 0 ? 'border-orange-100' : 'border-gray-100' },
           { label: 'Net Profit', value: fmtAED(fin.netProfit), sub: `After AED ${Number(fin.totalCosts ?? 0).toLocaleString('en-AE', { maximumFractionDigits: 0 })} costs`, color: (fin.netProfit ?? 0) >= 0 ? 'text-green-700' : 'text-red-700', bg: (fin.netProfit ?? 0) >= 0 ? 'bg-green-50' : 'bg-red-50', border: (fin.netProfit ?? 0) >= 0 ? 'border-green-100' : 'border-red-100' },
         ].map(card => (
           <div key={card.label} className={`${card.bg} border ${card.border} rounded-xl p-4`}>
@@ -150,7 +150,7 @@ export default function VehiclePerformanceTab() {
             <div className="space-y-2">
               {[
                 { l: 'Total Bookings', v: bk.total ?? 0, fmt: 'num' },
-                { l: 'Total Earnings', v: bk.totalEarnings ?? 0,fmt: 'aed' },
+                { l: 'Bookings total (incl. VAT)', v: bk.totalEarnings ?? 0,fmt: 'aed' },
                 { l: 'Amount Paid', v: bk.totalPaid ?? 0, fmt: 'aed', color: 'text-emerald-600' },
                 { l: 'Amount Pending', v: bk.totalDue ?? 0, fmt: 'aed', color: 'text-orange-600' },
                 { l: 'Total Rental Days', v: bk.totalRentalDays ?? 0, fmt: 'day' },
@@ -200,7 +200,7 @@ export default function VehiclePerformanceTab() {
             <h3 className="text-sm font-bold text-gray-800 mb-3">Profit & Loss</h3>
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
               {[
-                { l: 'Revenue', v: fin.totalRevenue, c: 'text-blue-700', bg: 'bg-blue-50' },
+                { l: 'Revenue (excl. VAT)', v: fin.totalRevenue, c: 'text-blue-700', bg: 'bg-blue-50' },
                 { l: 'Expenses', v: fin.totalExpenses, c: 'text-red-600', bg: 'bg-red-50' },
                 { l: 'Maintenance', v: fin.totalMaintenance, c: 'text-orange-600', bg: 'bg-orange-50' },
                 { l: 'Net Profit', v: fin.netProfit, c: (fin.netProfit??0)>=0?'text-green-700':'text-red-700', bg: (fin.netProfit??0)>=0?'bg-green-50':'bg-red-50' },
@@ -258,7 +258,7 @@ export default function VehiclePerformanceTab() {
         <div className="bg-white border border-gray-200 rounded-xl overflow-hidden">
           <div className="grid grid-cols-3 border-b border-gray-200">
             {[
-              { l: 'Total Earned', v: fmtAED(bk.totalEarnings), c: 'text-blue-700' },
+              { l: 'Bookings total (incl. VAT)', v: fmtAED(bk.totalEarnings), c: 'text-blue-700' },
               { l: 'Paid', v: fmtAED(bk.totalPaid), c: 'text-emerald-700' },
               { l: 'Pending', v: fmtAED(bk.totalDue), c: 'text-orange-700' },
             ].map((s, i) => (

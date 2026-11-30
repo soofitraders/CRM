@@ -77,7 +77,7 @@ export async function GET(request: NextRequest) {
         value: revenueData.summary.taxCollected,
       },
       {
-        metric: 'Net Rental Revenue',
+        metric: 'Net Rental Revenue (excl. VAT)',
         value: revenueData.summary.netRentalRevenue,
       },
       {
@@ -114,7 +114,7 @@ export async function GET(request: NextRequest) {
       { key: 'grossRevenue' as const, label: 'Gross Revenue' },
       { key: 'discounts' as const, label: 'Discounts' },
       { key: 'tax' as const, label: 'Tax' },
-      { key: 'netRevenue' as const, label: 'Net Revenue' },
+      { key: 'netRevenue' as const, label: 'Net Revenue (excl. VAT)' },
       { key: 'salikCharges' as const, label: 'Salik Charges' },
       { key: 'otherFines' as const, label: 'Other Fines' },
       { key: 'bookings' as const, label: 'Bookings' },

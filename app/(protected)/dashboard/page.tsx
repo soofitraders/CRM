@@ -1,5 +1,6 @@
 'use client'
 
+import { COMPANY_NAME } from '@/lib/constants/brand'
 import { Car, Users, Coins, Calendar as CalendarIcon, Search, Filter, Plus } from 'lucide-react'
 import StatCard from '@/components/ui/StatCard'
 import SectionCard from '@/components/ui/SectionCard'
@@ -81,7 +82,7 @@ export default function DashboardPage() {
         {/* Page Header */}
         <div className="mb-2">
           <h1 className="text-4xl font-bold text-headingText mb-2">Dashboard</h1>
-          <p className="text-bodyText text-base">Welcome to Apex Car Rental CRM</p>
+          <p className="text-bodyText text-base">Welcome to {COMPANY_NAME} CRM</p>
         </div>
 
         {/* Summary Cards */}

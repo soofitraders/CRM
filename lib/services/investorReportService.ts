@@ -1,9 +1,14 @@
+import { invoiceRevenueBeforeVat } from '@/lib/utils/invoiceRevenue'
 import connectDB from '@/lib/db'
 import InvestorProfile from '@/lib/models/InvestorProfile'
 import InvestorPayout from '@/lib/models/InvestorPayout'
 import Vehicle from '@/lib/models/Vehicle'
 import Booking from '@/lib/models/Booking'
 import Invoice from '@/lib/models/Invoice'
+// populate('user') and populate('payment') below need these registered, even on a freshly started
+// server (otherwise: MissingSchemaError -> 500 until another route happens to load them)
+import '@/lib/models/User'
+import '@/lib/models/Payment'
 import { startOfDay, endOfDay } from 'date-fns'
 
 const DEFAULT_COMMISSION_PERCENT = 20
@@ -107,7 +112,9 @@ export async function getInvestorPerformanceReport(
     investorFilter._id = investorId
   }
 
+  // commissionPercent is a hidden field: ask for it explicitly, or every investor looks like 20%
   const investorProfiles = await InvestorProfile.find(investorFilter)
+    .select('+commissionPercent')
     .populate('user', 'name email phone')
     .lean()
 
@@ -115,7 +122,8 @@ export async function getInvestorPerformanceReport(
   const investorCommissionMap = new Map<string, number>()
   investorProfiles.forEach((profile: any) => {
     const id = String(profile._id)
-    investorCommissionMap.set(id, profile.commissionPercent || 20) // Default 20%
+    // this investor's own commission (0% is a valid value), or the 20% default
+    investorCommissionMap.set(id, typeof profile.commissionPercent === 'number' ? profile.commissionPercent : 20)
   })
 
   // Get all investor-owned vehicles
@@ -201,7 +209,7 @@ export async function getInvestorPerformanceReport(
   // Initialize investor data
   investorProfiles.forEach((profile: any) => {
     const id = String(profile._id)
-    const commissionPercent = investorCommissionMap.get(id) || 20
+    const commissionPercent = investorCommissionMap.get(id) ?? 20
     investorMap.set(id, {
       investorId: id,
       investorName: profile.user?.name || 'Unknown',
@@ -232,7 +240,7 @@ export async function getInvestorPerformanceReport(
       // If investor not in map, try to find it
       const profile = investorProfiles.find((p: any) => String(p._id) === investorIdFromVehicle)
       if (profile) {
-        const commissionPercent = investorCommissionMap.get(investorIdFromVehicle) || 20
+        const commissionPercent = investorCommissionMap.get(investorIdFromVehicle) ?? 20
         investorMap.set(investorIdFromVehicle, {
           investorId: investorIdFromVehicle,
           investorName: (profile.user as any)?.name || 'Unknown',
@@ -253,7 +261,8 @@ export async function getInvestorPerformanceReport(
     }
 
     const vehicleId = String(vehicle._id)
-    const revenue = invoice.total || 0
+    // revenue before VAT (no deposit): same rule as Fleet Profitability and the payouts
+    const revenue = invoiceRevenueBeforeVat(invoice)
 
     // Update vehicle performance
     if (!vehiclePerformanceMap.has(vehicleId)) {
@@ -294,7 +303,7 @@ export async function getInvestorPerformanceReport(
     const investor = investorMap.get(investorIdFromVehicle)
     if (!investor) return
 
-    const commissionPercent = investorCommissionMap.get(investorIdFromVehicle) || investor.averageCommissionPercent
+    const commissionPercent = investorCommissionMap.get(investorIdFromVehicle) ?? investor.averageCommissionPercent
     vehiclePerf.commission = (vehiclePerf.revenue * commissionPercent) / 100
     vehiclePerf.netPayout = vehiclePerf.revenue - vehiclePerf.commission
     vehiclePerf.revenuePerVehicle = vehiclePerf.revenue

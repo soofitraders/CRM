@@ -43,6 +43,7 @@ export default function InvestorDetailPage() {
     iban: '',
     swift: '',
     payoutFrequency: 'MONTHLY' as 'MONTHLY' | 'QUARTERLY',
+    commissionPercent: '' as string,
   })
 
   useEffect(() => {
@@ -68,6 +69,7 @@ export default function InvestorDetailPage() {
         iban: data.investor.iban,
         swift: data.investor.swift,
         payoutFrequency: data.investor.payoutFrequency,
+        commissionPercent: typeof data.investor.commissionPercent === 'number' ? String(data.investor.commissionPercent) : '',
       })
     } catch (err: any) {
       setError(err.message || 'Failed to load investor')
@@ -230,6 +232,22 @@ export default function InvestorDetailPage() {
                   <option value="MONTHLY">Monthly</option>
                   <option value="QUARTERLY">Quarterly</option>
                 </select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-bodyText mb-1">
+                  Company Commission % (optional)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.01"
+                  value={formData.commissionPercent}
+                  onChange={(e) => setFormData({ ...formData, commissionPercent: e.target.value })}
+                  placeholder="Empty = 20% default"
+                  className="w-full px-3 py-2 bg-cardBg border border-borderSoft rounded text-bodyText"
+                />
+                <p className="text-xs text-sidebarMuted mt-1">The share of rental revenue the company keeps on this investor&apos;s cars. Leave empty to use the default (20%).</p>
               </div>
             </div>
           </SectionCard>
