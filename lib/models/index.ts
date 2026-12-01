@@ -41,3 +41,7 @@ export type { IDashboardWidget, WidgetType, TimeRange } from './DashboardWidget'
 export type { ILedgerEntry as ILedgerEntryModel } from './LedgerEntry'
 export type { LedgerDirection, LedgerEntryType, AccountType } from '@/types/ledger'
 
+
+// Partner management
+export { default as Partner } from './Partner'
+export { default as PartnerPayment } from './PartnerPayment'

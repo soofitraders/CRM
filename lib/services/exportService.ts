@@ -19,7 +19,7 @@ export function exportToCSV<T extends Record<string, any>>(
       return columns
         .map((col) => {
           const value = row[col.key]
-          return escapeCSVValue(formatValue(value))
+          return escapeCSVValue(neutralizeFormula(value, formatValue(value)))
         })
         .join(',')
     })
@@ -294,10 +294,32 @@ function formatValue(value: any): string {
 }
 
 /**
+ * CSV formula injection guard.
+ * Excel / Google Sheets run a cell that starts with = + - @ (or a tab / carriage return)
+ * as a formula. Text typed by users (notes, names, references ...) could therefore become a
+ * live formula when the CSV is opened. Such text gets a leading single quote so it shows as text.
+ *
+ * Only text is touched: real numbers, booleans and dates are never changed, and neither are
+ * plain number strings like "-5.00" (a negative amount that was formatted before export).
+ */
+const FORMULA_START = /^[=+\-@\t\r]/
+const PLAIN_NUMBER = /^[-+]?\d[\d,]*(\.\d+)?$/
+
+export function neutralizeFormula(original: unknown, text: string): string {
+  if (typeof original === 'number' || typeof original === 'boolean' || original instanceof Date) {
+    return text
+  }
+  if (FORMULA_START.test(text) && !PLAIN_NUMBER.test(text)) {
+    return `'${text}`
+  }
+  return text
+}
+
+/**
  * Escape CSV value (handle commas, quotes, newlines)
  */
 function escapeCSVValue(value: string): string {
-  if (value.includes(',') || value.includes('"') || value.includes('\n')) {
+  if (value.includes(',') || value.includes('"') || value.includes('\n') || value.includes('\r')) {
     return `"${value.replace(/"/g, '""')}"`
   }
   return value

@@ -78,6 +78,7 @@ import {
   User,
   Home,
   BookOpen,
+  Handshake,
 } from 'lucide-react'
 
 interface MenuSection {
@@ -138,6 +139,7 @@ const menuSections: MenuSection[] = [
       { label: 'Recurring Expenses', path: '/financials/management/recurring-expenses', icon: CalendarIcon, roles: ['SUPER_ADMIN', 'ADMIN', 'FINANCE'] },
       { label: 'Salaries', path: '/financials/management/salaries', icon: Wallet, roles: ['SUPER_ADMIN', 'ADMIN', 'FINANCE'] },
       { label: 'Investor Payouts', path: '/financials/management/investor-payouts', icon: CreditCard, roles: ['SUPER_ADMIN', 'ADMIN', 'FINANCE'] },
+      { label: 'Partners', path: '/financials/management/partners', icon: Handshake, roles: ['SUPER_ADMIN', 'ADMIN', 'FINANCE'] },
       { label: 'P&L Reports', path: '/financials/management/profit-and-loss', icon: TrendingUp, roles: ['SUPER_ADMIN', 'ADMIN', 'FINANCE'] },
       { label: 'Investor Reports', path: '/financials/management/investor-reports', icon: Building2, roles: ['SUPER_ADMIN', 'ADMIN', 'FINANCE'] },
       { label: 'Fleet Profitability', path: '/financials/management/fleet-profitability', icon: TrendingUp, roles: ['SUPER_ADMIN', 'ADMIN', 'FINANCE'] },
