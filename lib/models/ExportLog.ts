@@ -3,7 +3,7 @@ import mongoose, { Schema, Document, Model } from 'mongoose'
 export type ExportModule = 'BOOKINGS' | 'INVOICES' | 'CLIENTS' | 'VEHICLES' | 'FINANCIALS' | 'EXPENSES' | 'FLEET_PROFITABILITY' | 'CUSTOM'
 export type ExportFormat = 'CSV' | 'EXCEL' | 'PDF'
 
-export interface IExportLog extends Document {
+export interface IExportLog extends Omit<Document, '_id'> {
   _id: string
   user: mongoose.Types.ObjectId
   module: ExportModule

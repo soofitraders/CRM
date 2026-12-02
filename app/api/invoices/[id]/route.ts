@@ -19,8 +19,9 @@ void User
 // GET - Get single invoice
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params: paramsPromise }: { params: Promise<{ id: string }> }
 ) {
+  const params = await paramsPromise
   try {
     logger.log('[API] Invoice GET request for ID:', params.id)
     const session = await getServerSession(authOptions)
@@ -106,8 +107,9 @@ export async function GET(
 // PATCH - Update invoice status (FINANCE or SUPER_ADMIN only)
 export async function PATCH(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params: paramsPromise }: { params: Promise<{ id: string }> }
 ) {
+  const params = await paramsPromise
   try {
     const session = await getServerSession(authOptions)
     if (!session?.user) {
@@ -446,8 +448,9 @@ export async function PATCH(
 // DELETE - Delete single invoice
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params: paramsPromise }: { params: Promise<{ id: string }> }
 ) {
+  const params = await paramsPromise
   try {
     const session = await getServerSession(authOptions)
     if (!session?.user) {

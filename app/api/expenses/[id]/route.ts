@@ -13,8 +13,9 @@ import { logger } from '@/lib/utils/performance'
 // GET - Get single expense
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params: paramsPromise }: { params: Promise<{ id: string }> }
 ) {
+  const params = await paramsPromise
   try {
     const session = await getServerSession(authOptions)
     if (!session?.user) {
@@ -78,8 +79,9 @@ export async function GET(
 // PATCH - Update expense
 export async function PATCH(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params: paramsPromise }: { params: Promise<{ id: string }> }
 ) {
+  const params = await paramsPromise
   try {
     const session = await getServerSession(authOptions)
     if (!session?.user) {
@@ -250,8 +252,9 @@ export async function PATCH(
 // DELETE - Soft delete expense
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params: paramsPromise }: { params: Promise<{ id: string }> }
 ) {
+  const params = await paramsPromise
   try {
     const session = await getServerSession(authOptions)
     if (!session?.user) {

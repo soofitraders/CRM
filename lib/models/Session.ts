@@ -2,7 +2,7 @@ import mongoose, { Schema, Document, Model } from 'mongoose'
 
 export type SessionStatus = 'ACTIVE' | 'EXPIRED' | 'REVOKED' | 'LOGGED_OUT'
 
-export interface ISession extends Document {
+export interface ISession extends Omit<Document, '_id'> {
   _id: string
   userId: mongoose.Types.ObjectId
   sessionToken: string

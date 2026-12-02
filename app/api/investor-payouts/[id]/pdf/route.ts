@@ -17,8 +17,9 @@ import '@/lib/models/Payment'
 // GET - Generate and download investor payout statement as PDF
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params: paramsPromise }: { params: Promise<{ id: string }> }
 ) {
+  const params = await paramsPromise
   try {
     logger.log('[PDF] PDF export request for payout:', params.id)
     const session = await getServerSession(authOptions)

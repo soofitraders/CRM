@@ -2,7 +2,7 @@ import mongoose, { Schema, Document, Model } from 'mongoose'
 
 export type ReportType = 'REVENUE' | 'AR' | 'INVESTOR' | 'UTILIZATION' | 'CARS'
 
-export interface IReportPreset extends Document {
+export interface IReportPreset extends Omit<Document, '_id'> {
   _id: string
   user: mongoose.Types.ObjectId
   name: string
