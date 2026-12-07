@@ -304,12 +304,21 @@ function formatValue(value: any): string {
  */
 const FORMULA_START = /^[=+\-@\t\r]/
 const PLAIN_NUMBER = /^[-+]?\d[\d,]*(\.\d+)?$/
+// A phone number such as "+971 50 123 4567": a leading + then only digits, spaces and ( ) . -
+// With no letters, quotes, pipes or other symbols it cannot call a function or run a command.
+const PHONE_NUMBER = /^\+[\d\s().-]+$/
+
+function isPhoneNumber(text: string): boolean {
+  if (!PHONE_NUMBER.test(text)) return false
+  const digits = text.replace(/\D/g, '').length
+  return digits >= 7 && digits <= 15
+}
 
 export function neutralizeFormula(original: unknown, text: string): string {
   if (typeof original === 'number' || typeof original === 'boolean' || original instanceof Date) {
     return text
   }
-  if (FORMULA_START.test(text) && !PLAIN_NUMBER.test(text)) {
+  if (FORMULA_START.test(text) && !PLAIN_NUMBER.test(text) && !isPhoneNumber(text)) {
     return `'${text}`
   }
   return text

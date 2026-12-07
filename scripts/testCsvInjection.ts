@@ -27,8 +27,17 @@ check('- formula text gets a leading quote', () => assert.equal(cell('-2+3'), "'
 check('@ text gets a leading quote', () => assert.equal(cell('@SUM(1)'), "'@SUM(1)"))
 check('leading tab gets a leading quote', () => assert.equal(cell('\t=1+1'), "'\t=1+1"))
 check('leading carriage return gets a leading quote', () => assert.equal(cell('\r=1+1'), "'\r=1+1"))
-check('phone with + and spaces gets a leading quote', () => assert.equal(cell('+971 50 123 4567'), "'+971 50 123 4567"))
+check('+ with letters/symbols after digits still gets a quote', () => {
+  assert.equal(cell('+1234567|cmd'), "'+1234567|cmd")
+  assert.equal(cell('+971 50 abc'), "'+971 50 abc")
+  assert.equal(cell('+1+1'), "'+1+1")
+})
+check('too-short + number with spaces still gets a quote', () => assert.equal(cell('+12 34'), "'+12 34"))
+check('too-long + number with spaces still gets a quote', () =>
+  assert.equal(cell('+1234 5678 9012 3456'), "'+1234 5678 9012 3456"))
 
+check('phone with + and spaces is unchanged', () => assert.equal(cell('+971 50 123 4567'), '+971 50 123 4567'))
+check('phone with + brackets and dashes is unchanged', () => assert.equal(cell('+971 (50) 123-4567'), '+971 (50) 123-4567'))
 check('normal name is unchanged', () => assert.equal(cell('Salman Ahmed'), 'Salman Ahmed'))
 check('text with = in the middle is unchanged', () => assert.equal(cell('a=b'), 'a=b'))
 check('empty value is unchanged', () => assert.equal(cell(''), ''))
