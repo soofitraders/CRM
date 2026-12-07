@@ -20,7 +20,8 @@ import { authorize, buildPaymentFilter, paymentTotals } from '@/lib/services/par
 import { logger } from '@/lib/utils/performance'
 
 // GET - payment history (newest first) with total paid and totals by method
-export async function GET(request: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(request: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise
   try {
     const auth = await authorize()
     if (auth.error) return auth.error
@@ -70,7 +71,8 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
 }
 
 // POST - record a payment to this partner
-export async function POST(request: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(request: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise
   try {
     const auth = await authorize()
     if (auth.error) return auth.error

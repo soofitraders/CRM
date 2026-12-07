@@ -9,7 +9,8 @@ import { authorize, buildPaymentFilter, paymentTotals, findPartnerDuplicate, dup
 import { logger } from '@/lib/utils/performance'
 
 // GET - one partner with total paid
-export async function GET(_request: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(_request: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise
   try {
     const auth = await authorize()
     if (auth.error) return auth.error
@@ -30,7 +31,8 @@ export async function GET(_request: NextRequest, { params }: { params: { id: str
 }
 
 // PATCH - edit details or activate / deactivate
-export async function PATCH(request: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(request: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise
   try {
     const auth = await authorize()
     if (auth.error) return auth.error
