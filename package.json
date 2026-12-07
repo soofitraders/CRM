@@ -11,6 +11,7 @@
     "db:studio": "prisma studio",
     "db:generate": "prisma generate",
     "seed:admin": "tsx scripts/seedSuperAdmin.ts",
+    "test:csv": "tsx scripts/testCsvInjection.ts",
     "optimize": "tsx scripts/optimizePerformance.ts",
     "clear:db": "tsx scripts/clearDatabase.ts"
   },
