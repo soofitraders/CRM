@@ -1,5 +1,6 @@
 import mongoose from 'mongoose'
 import Booking from '@/lib/models/Booking'
+import { isDateOnlyBooking } from '@/lib/utils/bookingDates'
 
 /**
  * A car can only be in one place at a time.
@@ -62,9 +63,13 @@ export async function hasOlderConflict(booking: any): Promise<boolean> {
 const fmt = (d: any) =>
   new Date(d).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
 
+// Date-only bookings (saved with fixed midday times) are shown as dates, without a time
+const fmtDay = (d: any) => new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
+
 /** Plain-English message naming the car and the booking it clashes with. */
 export function conflictMessage(vehicleLabel: string, conflict: any): string {
   const ref = String(conflict._id).slice(-6).toUpperCase()
-  const range = conflict.endDateTime ? `${fmt(conflict.startDateTime)} to ${fmt(conflict.endDateTime)}` : `from ${fmt(conflict.startDateTime)} (no end date)`
+  const show = isDateOnlyBooking(conflict.startDateTime, conflict.endDateTime) ? fmtDay : fmt
+  const range = conflict.endDateTime ? `${show(conflict.startDateTime)} to ${show(conflict.endDateTime)}` : `from ${show(conflict.startDateTime)} (no end date)`
   return `${vehicleLabel} is already booked ${range} (Booking #${ref}). Please choose other dates or another car.`
 }

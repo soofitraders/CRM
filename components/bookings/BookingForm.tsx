@@ -14,6 +14,7 @@ import {
   rentalUnitName,
   type RentalTypeValue,
 } from '@/lib/utils/bookingPricing'
+import { dateOnlyStartISO, dateOnlyEndISO } from '@/lib/utils/bookingDates'
 
 interface BookingFormProps {
   initialData?: Partial<CreateBookingInput>
@@ -22,6 +23,12 @@ interface BookingFormProps {
   isLoading?: boolean
   /** When editing: this booking's own dates must not make its car look "taken" */
   bookingId?: string
+  /**
+   * Pick only dates (no times). Both dates count as rental days: 1 Dec to 3 Dec = 3 days.
+   * New bookings use this. Only an old booking that was saved with real times is edited with
+   * a time picker (pass false).
+   */
+  dateOnly?: boolean
 }
 
 interface Vehicle {
@@ -46,6 +53,7 @@ export default function BookingForm({
   onCancel,
   isLoading = false,
   bookingId,
+  dateOnly = true,
 }: BookingFormProps) {
   const [vehicles, setVehicles] = useState<Vehicle[]>([])
   const [vehiclesLoaded, setVehiclesLoaded] = useState(false)
@@ -441,18 +449,19 @@ export default function BookingForm({
           )}
         </div>
 
-        {/* Start Date/Time */}
+        {/* Start Date (or Date & Time for an old booking that has real times) */}
         <div>
           <label className="block text-sm font-medium text-headingText mb-2">
-            Start Date & Time *
+            {dateOnly ? 'Start Date *' : 'Start Date & Time *'}
           </label>
           <input
-            type="datetime-local"
+            type={dateOnly ? 'date' : 'datetime-local'}
             {...register('startDateTime', {
               setValueAs: (value) => {
                 if (!value) return value
-                // Send the exact moment (with its time zone), so saving can never shift the time
-                return new Date(value).toISOString()
+                // Date only: saved at a fixed midday time so the date never shifts.
+                // Date & time: send the exact moment (with its time zone), so saving can never shift the time.
+                return dateOnly ? dateOnlyStartISO(value) : new Date(value).toISOString()
               },
             })}
             className="w-full px-4 py-2 bg-pageBg border border-borderSoft rounded-lg text-bodyText focus:outline-none focus:ring-2 focus:ring-sidebarActiveBg/20 focus:border-sidebarActiveBg/50"
@@ -462,18 +471,17 @@ export default function BookingForm({
           )}
         </div>
 
-        {/* End Date/Time */}
+        {/* End Date (or Date & Time for an old booking that has real times) */}
         <div>
           <label className="block text-sm font-medium text-headingText mb-2">
-            End Date & Time
+            {dateOnly ? 'End Date' : 'End Date & Time'}
           </label>
           <input
-            type="datetime-local"
+            type={dateOnly ? 'date' : 'datetime-local'}
             {...register('endDateTime', {
               setValueAs: (value) => {
                 if (!value) return value
-                // Send the exact moment (with its time zone), so saving can never shift the time
-                return new Date(value).toISOString()
+                return dateOnly ? dateOnlyEndISO(value) : new Date(value).toISOString()
               },
             })}
             className="w-full px-4 py-2 bg-pageBg border border-borderSoft rounded-lg text-bodyText focus:outline-none focus:ring-2 focus:ring-sidebarActiveBg/20 focus:border-sidebarActiveBg/50"
@@ -481,7 +489,11 @@ export default function BookingForm({
           {errors.endDateTime && (
             <p className="text-danger text-xs mt-1">{errors.endDateTime.message}</p>
           )}
-          <p className="text-xs text-sidebarMuted mt-1">Leave empty for open bookings</p>
+          <p className="text-xs text-sidebarMuted mt-1">
+            {dateOnly
+              ? 'The rental period includes both the start and end date. Leave blank if the return date is not yet known.'
+              : 'Leave empty for open bookings'}
+          </p>
         </div>
 
         {/* Pickup Branch */}
