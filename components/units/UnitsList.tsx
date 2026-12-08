@@ -252,7 +252,7 @@ export default function UnitsList() {
                       variant={getStatusVariant(vehicle.status)}
                     />
                   </TableCell>
-                  <TableCell className="font-medium">
+                  <TableCell className="font-medium whitespace-nowrap">
                     AED {vehicle.dailyRate.toFixed(2)}
                   </TableCell>
                   <TableCell>

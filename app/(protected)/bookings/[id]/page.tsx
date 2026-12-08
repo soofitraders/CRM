@@ -1,6 +1,7 @@
 'use client'
 
 import { statusChoices, statusLabel, toLocalInputValue } from '@/lib/utils/bookingRules'
+import { isDateOnlyBooking, toDateInputValue } from '@/lib/utils/bookingDates'
 import { useState, useEffect } from 'react'
 import { useRouter, useParams } from 'next/navigation'
 import BookingForm from '@/components/bookings/BookingForm'
@@ -255,12 +256,21 @@ export default function EditBookingPage() {
         ? Math.round(((booking.taxes || 0) / beforeTax) * 10000) / 100
         : 0
 
+  // New bookings are saved with dates only; an old booking that has real times keeps its time picker
+  const dateOnlyBooking = isDateOnlyBooking(booking.startDateTime, booking.endDateTime)
+  const toInputValue = (d: string) => (dateOnlyBooking ? toDateInputValue(d) : toLocalInputValue(d))
+  // Date only for new bookings; date and time for old ones that have real times
+  const formatBookingDate = (d: string) =>
+    dateOnlyBooking
+      ? new Date(d).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+      : new Date(d).toLocaleString()
+
   const initialFormData: Partial<CreateBookingInput> = {
     vehicle: booking.vehicle?._id || '',
     customer: booking.customer?._id || '',
     rentalType: booking.rentalType as any,
-    startDateTime: booking.startDateTime ? toLocalInputValue(booking.startDateTime) : '',
-    endDateTime: booking.endDateTime ? toLocalInputValue(booking.endDateTime) : '',
+    startDateTime: booking.startDateTime ? toInputValue(booking.startDateTime) : '',
+    endDateTime: booking.endDateTime ? toInputValue(booking.endDateTime) : '',
     pickupBranch: booking.pickupBranch || '',
     dropoffBranch: booking.dropoffBranch || '',
     baseRate: booking.baseRate || 0,
@@ -373,6 +383,7 @@ export default function EditBookingPage() {
         <SectionCard title="Booking Details">
           <BookingForm
             bookingId={bookingId}
+            dateOnly={dateOnlyBooking}
             initialData={initialFormData}
             onSubmit={handleUpdate as any}
             isLoading={isSaving}
@@ -419,7 +430,7 @@ export default function EditBookingPage() {
                 Start Date
               </label>
               <p className="text-bodyText">
-                {booking.startDateTime ? new Date(booking.startDateTime).toLocaleString() : 'N/A'}
+                {booking.startDateTime ? formatBookingDate(booking.startDateTime) : 'N/A'}
               </p>
             </div>
             <div>
@@ -427,7 +438,7 @@ export default function EditBookingPage() {
                 End Date
               </label>
               <p className="text-bodyText">
-                {booking.endDateTime ? new Date(booking.endDateTime).toLocaleString() : 'N/A'}
+                {booking.endDateTime ? formatBookingDate(booking.endDateTime) : 'N/A'}
               </p>
             </div>
             <div>

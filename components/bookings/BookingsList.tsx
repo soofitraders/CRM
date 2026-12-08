@@ -364,7 +364,7 @@ export default function BookingsList() {
                 {pagination.total} bookings
               </div>
               <div className="flex items-center gap-2">
-                <button
+                <button aria-label="Previous page"
                   onClick={() =>
                     setPagination((prev) => ({ ...prev, page: prev.page - 1 }))
                   }
@@ -376,7 +376,7 @@ export default function BookingsList() {
                 <span className="text-sm text-bodyText px-2">
                   Page {pagination.page} of {pagination.pages}
                 </span>
-                <button
+                <button aria-label="Next page"
                   onClick={() =>
                     setPagination((prev) => ({ ...prev, page: prev.page + 1 }))
                   }

@@ -206,6 +206,7 @@ export default function InvestorPayoutDetailPage() {
         <div className="flex items-center gap-4">
           <button
             onClick={() => router.back()}
+            aria-label="Go back"
             className="p-2 hover:bg-sidebarMuted/10 rounded-lg transition-colors"
           >
             <ArrowLeft className="w-5 h-5 text-bodyText" />
@@ -227,6 +228,7 @@ export default function InvestorPayoutDetailPage() {
         <div className="flex items-center gap-4">
           <button
             onClick={() => router.back()}
+            aria-label="Go back"
             className="p-2 hover:bg-sidebarMuted/10 rounded-lg transition-colors"
           >
             <ArrowLeft className="w-5 h-5 text-bodyText" />
@@ -369,6 +371,7 @@ export default function InvestorPayoutDetailPage() {
               {!editingNotes && (
                 <button
                   onClick={() => setEditingNotes(true)}
+                  aria-label="Edit notes"
                   className="p-1 text-sidebarActiveBg hover:bg-sidebarMuted/10 rounded"
                 >
                   <Edit className="w-4 h-4" />
