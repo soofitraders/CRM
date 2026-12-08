@@ -8,6 +8,7 @@ import Table, { TableRow, TableCell } from '@/components/ui/Table'
 import { format } from 'date-fns'
 import connectDB from '@/lib/db'
 import ExportLog from '@/lib/models/ExportLog'
+import { exportFiltersText } from '@/lib/utils/exportFilters'
 
 async function ExportLogsList() {
   const session = await getServerSession(authOptions)
@@ -38,8 +39,8 @@ async function ExportLogsList() {
         >
           {exportLogs.map((log: any) => (
             <TableRow key={String(log._id)}>
-              <TableCell>
-                {format(new Date(log.createdAt), 'yyyy-MM-dd HH:mm')}
+              <TableCell className="whitespace-nowrap">
+                {format(new Date(log.createdAt), 'dd MMM yyyy, HH:mm')}
               </TableCell>
               <TableCell>
                 <div>
@@ -55,8 +56,8 @@ async function ExportLogsList() {
               <TableCell>{log.format}</TableCell>
               <TableCell>{log.rowCount}</TableCell>
               <TableCell>
-                <div className="max-w-xs truncate text-xs text-sidebarMuted">
-                  {JSON.stringify(log.filters || {})}
+                <div className="max-w-md text-xs text-sidebarMuted">
+                  {exportFiltersText(log.filters)}
                 </div>
               </TableCell>
             </TableRow>

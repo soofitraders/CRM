@@ -14,6 +14,10 @@ export interface DashboardSummary {
   rentedCars: number
   totalUsers: number
   totalSales: number
+  /** Cars added since the 1st of this month (real count, shown under "Total Cars") */
+  carsAddedThisMonth?: number
+  /** Staff users added since the 1st of this month (shown under "Total Users") */
+  newUsersThisMonth?: number
 }
 
 export interface TodayBooking {
@@ -156,7 +160,10 @@ export async function getDashboardSummary(): Promise<DashboardSummary> {
   try {
     await connectDB()
 
-    const [totalCars, rentedCars, totalUsers, totalSalesResult] = await Promise.all([
+    const now = new Date()
+    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1)
+
+    const [totalCars, rentedCars, totalUsers, totalSalesResult, carsAddedThisMonth, newUsersThisMonth] = await Promise.all([
       Vehicle.countDocuments(),
       Booking.countDocuments({
         status: { $in: ['CONFIRMED', 'CHECKED_OUT'] },
@@ -180,6 +187,8 @@ export async function getDashboardSummary(): Promise<DashboardSummary> {
           },
         },
       ]),
+      Vehicle.countDocuments({ createdAt: { $gte: startOfMonth } }),
+      User.countDocuments({ role: { $ne: 'CUSTOMER' }, createdAt: { $gte: startOfMonth } }),
     ])
 
     const totalSales = totalSalesResult.length > 0 ? totalSalesResult[0].total : 0
@@ -189,6 +198,8 @@ export async function getDashboardSummary(): Promise<DashboardSummary> {
       rentedCars: rentedCars || 0,
       totalUsers: totalUsers || 0,
       totalSales: totalSales || 0,
+      carsAddedThisMonth: carsAddedThisMonth || 0,
+      newUsersThisMonth: newUsersThisMonth || 0,
     }
   } catch (error) {
     logger.error('Error fetching dashboard summary:', error)

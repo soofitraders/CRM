@@ -76,6 +76,26 @@ export default function DashboardPage() {
     salesGrowth: 0,
   }
 
+  // Under each card: a real figure worked out from the data (never a typed-in number).
+  // Nothing is shown while loading, or when the data is not available.
+  const plural = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`
+  const carsSubtext =
+    typeof summaryData.carsAddedThisMonth === 'number'
+      ? summaryData.carsAddedThisMonth > 0
+        ? `${plural(summaryData.carsAddedThisMonth, 'car', 'cars')} added this month`
+        : 'No new cars this month'
+      : undefined
+  const rentedSubtext =
+    summaryData.totalCars > 0
+      ? `${Math.round((summaryData.rentedCars / summaryData.totalCars) * 100)}% of the fleet is rented`
+      : undefined
+  const usersSubtext =
+    typeof summaryData.newUsersThisMonth === 'number'
+      ? summaryData.newUsersThisMonth > 0
+        ? `${plural(summaryData.newUsersThisMonth, 'user', 'users')} added this month`
+        : 'No new users this month'
+      : undefined
+
   return (
     <DashboardErrorBoundary>
       <div className="space-y-8">
@@ -91,19 +111,19 @@ export default function DashboardPage() {
             icon={Car}
             value={summaryLoading ? '...' : summaryData.totalCars}
             label="Total Cars"
-            subtext="Last month +10%"
+            subtext={summaryLoading ? undefined : carsSubtext}
           />
           <StatCard
             icon={Car}
             value={summaryLoading ? '...' : summaryData.rentedCars}
             label="Rented Cars"
-            subtext="Last month +5%"
+            subtext={summaryLoading ? undefined : rentedSubtext}
           />
           <StatCard
             icon={Users}
             value={summaryLoading ? '...' : summaryData.totalUsers}
             label="Total Users"
-            subtext="Last month +12%"
+            subtext={summaryLoading ? undefined : usersSubtext}
           />
           <StatCard
             icon={Coins}

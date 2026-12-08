@@ -89,6 +89,7 @@ export default function Topbar({ onMenuClick }: TopbarProps) {
               <input
                 type="text"
                 placeholder="Search anything..."
+                aria-label="Search"
                 className="w-full pl-9 sm:pl-12 pr-3 sm:pr-4 py-2 sm:py-2.5 bg-pageBg border border-borderSoft rounded-xl text-bodyText placeholder-sidebarMuted focus:outline-none focus:ring-2 focus:ring-sidebarActiveBg/20 focus:border-sidebarActiveBg/50 transition-all text-sm sm:text-base"
                 disabled
               />
@@ -146,6 +147,7 @@ export default function Topbar({ onMenuClick }: TopbarProps) {
             <input
               type="text"
               placeholder="Search anything..."
+                aria-label="Search"
               className="w-full pl-9 sm:pl-12 pr-3 sm:pr-4 py-2 sm:py-2.5 bg-pageBg border border-borderSoft rounded-xl text-bodyText placeholder-sidebarMuted focus:outline-none focus:ring-2 focus:ring-sidebarActiveBg/20 focus:border-sidebarActiveBg/50 transition-all text-sm sm:text-base"
             />
           </div>
@@ -161,9 +163,13 @@ export default function Topbar({ onMenuClick }: TopbarProps) {
               setShowNotifications(!showNotifications)
               setShowProfile(false)
             }}
+            aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : 'Notifications'}
+            aria-haspopup="true"
+            aria-expanded={showNotifications}
+            title="Notifications"
             className="relative p-2.5 text-bodyText hover:bg-pageBg rounded-xl transition-all hover:scale-105"
           >
-            <Bell className="w-5 h-5" />
+            <Bell className="w-5 h-5" aria-hidden="true" />
             {unreadCount > 0 && (
               <span className="absolute top-1.5 right-1.5 w-5 h-5 bg-danger rounded-full ring-2 ring-cardBg flex items-center justify-center text-xs text-white font-semibold">
                 {unreadCount > 9 ? '9+' : unreadCount}

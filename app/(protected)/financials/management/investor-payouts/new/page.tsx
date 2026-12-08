@@ -156,7 +156,7 @@ export default function NewInvestorPayoutPage() {
   return (
     <div className="space-y-8">
       <div className="flex items-center gap-4">
-        <button
+        <button aria-label="Go back"
           onClick={() => router.back()}
           className="p-2 hover:bg-sidebarMuted/10 rounded-lg transition-colors"
         >

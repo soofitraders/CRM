@@ -738,6 +738,7 @@ function FinancialsContent() {
                         setInvoicesPagination((prev) => ({ ...prev, page: prev.page - 1 }))
                       }
                       disabled={invoicesPagination.page === 1}
+                      aria-label="Previous page"
                       className="p-2 bg-pageBg border border-borderSoft rounded-lg hover:bg-borderSoft transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       <ChevronLeft className="w-4 h-4" />
@@ -750,6 +751,7 @@ function FinancialsContent() {
                         setInvoicesPagination((prev) => ({ ...prev, page: prev.page + 1 }))
                       }
                       disabled={invoicesPagination.page === invoicesPagination.pages}
+                      aria-label="Next page"
                       className="p-2 bg-pageBg border border-borderSoft rounded-lg hover:bg-borderSoft transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       <ChevronRight className="w-4 h-4" />
@@ -1064,6 +1066,7 @@ function FinancialsContent() {
                         setPaymentsPagination((prev) => ({ ...prev, page: prev.page - 1 }))
                       }
                       disabled={paymentsPagination.page === 1}
+                      aria-label="Previous page"
                       className="p-2 bg-pageBg border border-borderSoft rounded-lg hover:bg-borderSoft transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       <ChevronLeft className="w-4 h-4" />
@@ -1076,6 +1079,7 @@ function FinancialsContent() {
                         setPaymentsPagination((prev) => ({ ...prev, page: prev.page + 1 }))
                       }
                       disabled={paymentsPagination.page === paymentsPagination.pages}
+                      aria-label="Next page"
                       className="p-2 bg-pageBg border border-borderSoft rounded-lg hover:bg-borderSoft transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       <ChevronRight className="w-4 h-4" />
