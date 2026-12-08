@@ -11,7 +11,7 @@ export type UserRole =
 
 export type UserStatus = 'ACTIVE' | 'INACTIVE'
 
-export interface IUser extends Document {
+export interface IUser extends Omit<Document, '_id'> {
   _id: string
   name: string
   email: string

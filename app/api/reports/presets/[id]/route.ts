@@ -9,8 +9,9 @@ import { logger } from '@/lib/utils/performance'
 // DELETE - Delete a report preset
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params: paramsPromise }: { params: Promise<{ id: string }> }
 ) {
+  const params = await paramsPromise
   try {
     const session = await getServerSession(authOptions)
     if (!session?.user) {

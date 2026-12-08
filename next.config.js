@@ -11,11 +11,8 @@ const nextConfig = {
   // Enable React strict mode for better performance
   reactStrictMode: true,
   
-  // Optimize production builds
-  swcMinify: true,
-  
   // Webpack configuration for server-side PDF generation
-  webpack: (config, { isServer }) => {
+  webpack: (config, { isServer, dev }) => {
     if (isServer) {
       // Fix for PDFKit on server-side
       config.resolve.alias = config.resolve.alias || {}
@@ -27,6 +24,10 @@ const nextConfig = {
       config.externals.push('canvas', 'bufferutil', 'utf-8-validate')
     }
     
+    // Custom chunk splitting is for production only: in `next dev` it makes page chunks
+    // mismatch the webpack runtime, so a reload shows a blank page ("reading 'call'").
+    if (dev) return config
+
     // Optimize bundle size
     config.optimization = {
       ...config.optimization,
@@ -101,27 +102,26 @@ const nextConfig = {
           },
         ],
       },
-      {
-        source: '/_next/static/:path*',
-        headers: [
-          {
-            key: 'Cache-Control',
-            value: 'public, max-age=31536000, immutable',
-          },
-        ],
-      },
+      // Long-lived caching only in production (hashed file names). In `next dev` the file names
+      // stay the same while the content changes, so a cached copy gives a blank page.
+      ...(process.env.NODE_ENV === 'production'
+        ? [
+            {
+              source: '/_next/static/:path*',
+              headers: [
+                {
+                  key: 'Cache-Control',
+                  value: 'public, max-age=31536000, immutable',
+                },
+              ],
+            },
+          ]
+        : []),
     ]
   },
   
   // Performance optimizations
   poweredByHeader: false,
-  
-  // ESLint configuration
-  eslint: {
-    // Warning: This allows production builds to successfully complete even if
-    // your project has ESLint errors.
-    ignoreDuringBuilds: true,
-  },
 };
 
 module.exports = nextConfig;

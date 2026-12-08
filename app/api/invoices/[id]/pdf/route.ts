@@ -15,8 +15,9 @@ import '@/lib/models/User'
 // GET - Generate and download invoice as PDF
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params: paramsPromise }: { params: Promise<{ id: string }> }
 ) {
+  const params = await paramsPromise
   try {
     logger.log('[PDF] PDF export request for invoice:', params.id)
     const session = await getServerSession(authOptions)

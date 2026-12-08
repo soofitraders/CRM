@@ -11,7 +11,8 @@ import { logger } from '@/lib/utils/performance'
 
 // PATCH - set (or clear) a vehicle's purchase price / date. Finance roles only, because the
 // purchase price is not shown to Manager or Sales Agent anywhere.
-export async function PATCH(request: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(request: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise
   try {
     const session = await getServerSession(authOptions)
     if (!session?.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })

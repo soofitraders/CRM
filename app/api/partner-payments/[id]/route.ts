@@ -37,7 +37,8 @@ async function audit(userId: string, title: string, payment: any, before?: any) 
 }
 
 // PATCH - edit a payment (admins only)
-export async function PATCH(request: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(request: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise
   try {
     const auth = await authorize(PARTNER_EDIT_ROLES)
     if (auth.error) return auth.error
@@ -79,7 +80,8 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
 }
 
 // DELETE - soft delete (admins only), so history and totals stay traceable
-export async function DELETE(_request: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(_request: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise
   try {
     const auth = await authorize(PARTNER_EDIT_ROLES)
     if (auth.error) return auth.error

@@ -25,8 +25,9 @@ if (typeof CustomerProfile !== 'undefined') {
 // GET - Get single booking
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params: paramsPromise }: { params: Promise<{ id: string }> }
 ) {
+  const params = await paramsPromise
   try {
     logger.log('[API] Booking GET request for ID:', params.id)
     const session = await getServerSession(authOptions)
@@ -121,8 +122,9 @@ function sameMoment(incoming: any, stored: any): boolean {
 // PATCH - Update booking
 export async function PATCH(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params: paramsPromise }: { params: Promise<{ id: string }> }
 ) {
+  const params = await paramsPromise
   try {
     const session = await getServerSession(authOptions)
     if (!session?.user) {
@@ -392,8 +394,9 @@ export async function PATCH(
 // DELETE - Cancel booking (soft delete)
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params: paramsPromise }: { params: Promise<{ id: string }> }
 ) {
+  const params = await paramsPromise
   try {
     const session = await getServerSession(authOptions)
     if (!session?.user) {
