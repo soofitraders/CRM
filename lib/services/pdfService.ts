@@ -349,13 +349,20 @@ export async function generateInvoicePDF(invoiceId: string): Promise<Buffer> {
 
     const headerY = 12
 
-    // Logo - slightly smaller
+    // Logo - fitted into a 60 x 22 mm box, keeping the image's own proportions (never stretched)
     if (logoBase64) {
       try {
         // Detect image format from base64 data URI
         const imageType = logoBase64.startsWith('data:image/jpeg') || logoBase64.startsWith('data:image/jpg')
           ? 'JPEG' : 'PNG'
-        doc.addImage(logoBase64, imageType, 15, headerY, 28, 16)
+        const LOGO_MAX_W = 60
+        const LOGO_MAX_H = 22
+        const props = doc.getImageProperties(logoBase64)
+        const scale = Math.min(LOGO_MAX_W / props.width, LOGO_MAX_H / props.height)
+        const logoW = props.width * scale
+        const logoH = props.height * scale
+        // Centre vertically inside the logo box
+        doc.addImage(logoBase64, imageType, 15, headerY + (LOGO_MAX_H - logoH) / 2, logoW, logoH)
       } catch (imgError) {
         logger.error('[PDF] Error adding logo image:', imgError)
       }
