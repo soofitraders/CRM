@@ -53,6 +53,9 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const vehicleId = searchParams.get('id') || searchParams.get('vehicleId') || searchParams.get('unitId');
     const period = searchParams.get('period') || 'all';
+    if (period !== 'all' && period !== 'year' && !/^\d{1,4}$/.test(period)) {
+      return NextResponse.json({ error: 'Invalid period. Use all, year or a number of days (1-9999)' }, { status: 400 })
+    }
     const startDate = searchParams.get('startDate');
     const endDate = searchParams.get('endDate');
 

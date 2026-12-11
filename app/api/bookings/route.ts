@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic'
 
 import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth/next'
+import { clientErrorResponse } from '@/lib/utils/apiErrors'
 import { authOptions } from '@/lib/authOptions'
 import mongoose from 'mongoose'
 import connectDB from '@/lib/db'
@@ -18,6 +19,7 @@ import { cacheQuery } from '@/lib/cache/cacheUtils'
 import { CacheKeys } from '@/lib/cache/cacheKeys'
 import { invalidateBookingCache, invalidateDashboardCache } from '@/lib/cache/cacheUtils'
 import { logger } from '@/lib/utils/performance'
+import { escapeRegex } from '@/lib/utils/escapeRegex'
 import { isObjectIdString } from '@/lib/utils/objectId'
 import { calculateBookingAmounts } from '@/lib/utils/bookingPricing'
 import { CREATE_STATUSES, startsBeforeToday, statusLabel, PAST_START_MESSAGE } from '@/lib/utils/bookingRules'
@@ -101,9 +103,32 @@ export async function GET(request: NextRequest) {
     }
 
     if (query.search) {
-      filter.$or = [
-        { notes: { $regex: query.search, $options: 'i' } },
-      ]
+      const rx = escapeRegex(query.search)
+      const or: any[] = [{ notes: { $regex: rx, $options: 'i' } }]
+      // customer name / email
+      const users = await User.find({ $or: [{ name: { $regex: rx, $options: 'i' } }, { email: { $regex: rx, $options: 'i' } }] }).select('_id').lean()
+      if (users.length) {
+        const profiles = await CustomerProfile.find({ user: { $in: users.map((u: any) => u._id) } }).select('_id').lean()
+        if (profiles.length) or.push({ customer: { $in: profiles.map((c: any) => c._id) } })
+      }
+      // vehicle plate / brand / model
+      const vehicles = await Vehicle.find({ $or: [
+        { plateNumber: { $regex: rx, $options: 'i' } },
+        { brand: { $regex: rx, $options: 'i' } },
+        { model: { $regex: rx, $options: 'i' } },
+      ] }).select('_id').lean()
+      if (vehicles.length) or.push({ vehicle: { $in: vehicles.map((v: any) => v._id) } })
+      // booking number = the last characters of the id shown in the list (#9BF502)
+      const hex = query.search.replace(/^#/, '')
+      if (/^[a-fA-F0-9]{4,24}$/.test(hex)) {
+        const ids = await Booking.aggregate([
+          { $addFields: { idStr: { $toString: '$_id' } } },
+          { $match: { idStr: { $regex: hex.toLowerCase() + '$' } } },
+          { $project: { _id: 1 } },
+        ])
+        if (ids.length) or.push({ _id: { $in: ids.map((b: any) => b._id) } })
+      }
+      filter.$or = or
     }
 
     const skip = (query.page - 1) * query.limit
@@ -158,6 +183,8 @@ export async function GET(request: NextRequest) {
     response.headers.set('Expires', '0')
     return response
   } catch (error: any) {
+    const clientErr = clientErrorResponse(error)
+    if (clientErr) return clientErr
     logger.error('Error fetching bookings:', error)
     return NextResponse.json(
       { error: error.message || 'Failed to fetch bookings' },

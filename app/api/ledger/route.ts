@@ -6,6 +6,9 @@ import { authOptions } from '@/lib/authOptions'
 import connectDB from '@/lib/db'
 import { getCurrentUser, hasRole } from '@/lib/auth'
 import LedgerEntry from '@/lib/models/LedgerEntry'
+import { escapeRegex } from '@/lib/utils/escapeRegex'
+import { parseStrictDate } from '@/lib/utils/strictDate'
+import { importMissingPayments } from '@/lib/ledger/paymentRows'
 
 const LEDGER_ROLES = ['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'FINANCE'] as const
 
@@ -60,9 +63,17 @@ export async function GET(request: NextRequest) {
 
     await connectDB()
 
+    // A new successful payment gets its ledger row now, without anyone clicking "Sync All Data".
+    // It only adds missing rows, and the ledger still loads if this step fails.
+    try {
+      await importMissingPayments()
+    } catch (e) {
+      console.error('[GET /api/ledger] payment import failed', e)
+    }
+
     const { searchParams } = new URL(request.url)
-    const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10))
-    const limit = Math.min(100, Math.max(1, parseInt(searchParams.get('limit') || '50', 10)))
+    const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10) || 1)
+    const limit = Math.min(100, Math.max(1, parseInt(searchParams.get('limit') || '50', 10) || 50))
     const skip = (page - 1) * limit
 
     const filter: Record<string, unknown> = { isVoided: { $ne: true } }
@@ -70,14 +81,23 @@ export async function GET(request: NextRequest) {
     const startDate = searchParams.get('startDate')
     const endDate = searchParams.get('endDate')
     if (startDate || endDate) {
+      const from = startDate ? parseStrictDate(startDate) : null
+      const to = endDate ? parseStrictDate(endDate) : null
+      if ((startDate && !from) || (endDate && !to)) {
+        return NextResponse.json({ error: 'Invalid date. Use a real date in the format YYYY-MM-DD.' }, { status: 400 })
+      }
       filter.date = {} as Record<string, Date>
-      if (startDate) (filter.date as { $gte: Date }).$gte = new Date(startDate)
-      if (endDate) {
-        const e = new Date(endDate)
-        e.setHours(23, 59, 59, 999)
-        ;(filter.date as { $lte?: Date }).$lte = e
+      if (from) (filter.date as { $gte: Date }).$gte = from
+      if (to) {
+        to.setHours(23, 59, 59, 999)
+        ;(filter.date as { $lte?: Date }).$lte = to
       }
     }
+
+    // "Unreconciled only" (reconciled=false) or "Reconciled only" (reconciled=true)
+    const reconciled = searchParams.get('reconciled')
+    if (reconciled === 'false') filter.isReconciled = false
+    else if (reconciled === 'true') filter.isReconciled = true
 
     const direction = searchParams.get('direction')
     if (direction && direction !== 'ALL') {
@@ -91,12 +111,12 @@ export async function GET(request: NextRequest) {
 
     const category = searchParams.get('category')
     if (category && category !== 'ALL') {
-      filter.category = { $regex: category, $options: 'i' }
+      filter.category = { $regex: escapeRegex(category), $options: 'i' }
     }
 
     const search = searchParams.get('search')
     if (search?.trim()) {
-      const q = search.trim()
+      const q = escapeRegex(search.trim()) // typed text is searched as plain text, so "(" cannot break the query
       filter.$or = [
         { description: { $regex: q, $options: 'i' } },
         { category: { $regex: q, $options: 'i' } },

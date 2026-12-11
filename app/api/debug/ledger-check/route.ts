@@ -53,7 +53,7 @@ export async function GET() {
       samplePaymentFields: samplePayment ? Object.keys(samplePayment) : [],
       hint:
         ledgerActive === 0 && (expenses > 0 || payments > 0)
-          ? 'Source collections have data but ledger is empty — run POST /api/ledger/sync'
+          ? 'Source collections have data but ledger is empty — click "Sync All Data" on the Ledger page'
           : ledgerActive > 0
             ? 'Ledger has rows; if UI is empty check date filters and isVoided query (fixed to $ne:true)'
             : 'No active ledger rows and no obvious source data — add expenses/payments or sync after creating records',

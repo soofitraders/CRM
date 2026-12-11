@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic'
 
 import { NextRequest, NextResponse } from 'next/server'
+import { escapeRegex } from '@/lib/utils/escapeRegex'
 import { getServerSession } from 'next-auth/next'
 import { authOptions } from '@/lib/authOptions'
 import connectDB from '@/lib/db'
@@ -42,14 +43,14 @@ export async function GET(request: NextRequest) {
       const userFilter = {
         role: 'CUSTOMER',
         $or: [
-          { name: { $regex: search, $options: 'i' } },
-          { email: { $regex: search, $options: 'i' } },
+          { name: { $regex: escapeRegex(search), $options: 'i' } },
+          { email: { $regex: escapeRegex(search), $options: 'i' } },
         ],
       }
       const matchingUsers = await User.find(userFilter).select('_id').lean()
       const userIds = matchingUsers.map((u) => u._id)
 
-      const searchRegex = { $regex: search, $options: 'i' }
+      const searchRegex = { $regex: escapeRegex(search), $options: 'i' }
       const profileFilter = {
         $or: [
           { drivingLicenseNumber: searchRegex },

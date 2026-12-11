@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic'
 
 import { NextRequest, NextResponse } from 'next/server'
+import { escapeRegex } from '@/lib/utils/escapeRegex'
 import { getServerSession } from 'next-auth/next'
 import { authOptions } from '@/lib/authOptions'
 import connectDB from '@/lib/db'
@@ -49,10 +50,10 @@ export async function GET(request: NextRequest) {
     const search = searchParams.get('search')
     if (search) {
       filter.$or = [
-        { plateNumber: { $regex: search, $options: 'i' } },
-        { brand: { $regex: search, $options: 'i' } },
-        { model: { $regex: search, $options: 'i' } },
-        { vin: { $regex: search, $options: 'i' } },
+        { plateNumber: { $regex: escapeRegex(search), $options: 'i' } },
+        { brand: { $regex: escapeRegex(search), $options: 'i' } },
+        { model: { $regex: escapeRegex(search), $options: 'i' } },
+        { vin: { $regex: escapeRegex(search), $options: 'i' } },
       ]
     }
 

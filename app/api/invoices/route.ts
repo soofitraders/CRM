@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic'
 
 import { NextRequest, NextResponse } from 'next/server'
+import { readJsonObject } from '@/lib/utils/apiErrors'
 import { getServerSession } from 'next-auth/next'
 import { authOptions } from '@/lib/authOptions'
 import connectDB from '@/lib/db'
@@ -18,6 +19,10 @@ import { cacheQuery } from '@/lib/cache/cacheUtils'
 import { CacheKeys } from '@/lib/cache/cacheKeys'
 import { invalidateFinancialCache } from '@/lib/cache/cacheUtils'
 import { logger } from '@/lib/utils/performance'
+import { escapeRegex } from '@/lib/utils/escapeRegex'
+import CustomerProfile from '@/lib/models/CustomerProfile'
+import User from '@/lib/models/User'
+import Booking from '@/lib/models/Booking'
 
 // GET - List invoices with filters
 export async function GET(request: NextRequest) {
@@ -62,9 +67,15 @@ export async function GET(request: NextRequest) {
     }
 
     if (query.search) {
-      filter.$or = [
-        { invoiceNumber: { $regex: query.search, $options: 'i' } },
-      ]
+      const rx = escapeRegex(query.search)
+      filter.$or = [{ invoiceNumber: { $regex: rx, $options: 'i' } }]
+      // also match the customer's name / email through the booking
+      const users = await User.find({ $or: [{ name: { $regex: rx, $options: 'i' } }, { email: { $regex: rx, $options: 'i' } }] }).select('_id').lean()
+      if (users.length) {
+        const profiles = await CustomerProfile.find({ user: { $in: users.map((u: any) => u._id) } }).select('_id').lean()
+        const bookingIds = profiles.length ? await Booking.find({ customer: { $in: profiles.map((c: any) => c._id) } }).select('_id').lean() : []
+        if (bookingIds.length) filter.$or.push({ booking: { $in: bookingIds.map((b: any) => b._id) } })
+      }
     }
 
     const skip = (query.page - 1) * query.limit
@@ -185,7 +196,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
-    const body = await request.json()
+    const body = await readJsonObject(request)
 
     // Check if it's a simple "create from booking" request or a custom invoice
     let invoice
@@ -250,6 +261,12 @@ export async function POST(request: NextRequest) {
         { error: 'Invoice validation failed', details: errors },
         { status: 400 }
       )
+    }
+    if (/already exists/i.test(error.message || '')) {
+      return NextResponse.json({ error: error.message }, { status: 409 })
+    }
+    if (/not found/i.test(error.message || '')) {
+      return NextResponse.json({ error: error.message }, { status: 404 })
     }
     logger.error('Error creating invoice:', error)
     return NextResponse.json(
