@@ -1,7 +1,9 @@
 export const dynamic = 'force-dynamic'
 
 import { NextRequest, NextResponse } from 'next/server'
+import { escapeRegex } from '@/lib/utils/escapeRegex'
 import { getServerSession } from 'next-auth/next'
+import { clientErrorResponse } from '@/lib/utils/apiErrors'
 import { authOptions } from '@/lib/authOptions'
 import connectDB from '@/lib/db'
 import Vehicle from '@/lib/models/Vehicle'
@@ -169,10 +171,10 @@ export async function GET(request: NextRequest) {
     if (query.search) {
       const searchFilter = {
         $or: [
-          { plateNumber: { $regex: query.search, $options: 'i' } },
-          { brand: { $regex: query.search, $options: 'i' } },
-          { model: { $regex: query.search, $options: 'i' } },
-          { vin: { $regex: query.search, $options: 'i' } },
+          { plateNumber: { $regex: escapeRegex(query.search), $options: 'i' } },
+          { brand: { $regex: escapeRegex(query.search), $options: 'i' } },
+          { model: { $regex: escapeRegex(query.search), $options: 'i' } },
+          { vin: { $regex: escapeRegex(query.search), $options: 'i' } },
         ],
       }
       if (filter.$and) {
@@ -224,6 +226,8 @@ export async function GET(request: NextRequest) {
       },
     })
   } catch (error: any) {
+    const clientErr = clientErrorResponse(error)
+    if (clientErr) return clientErr
     logger.error('Error fetching vehicles:', error)
     return NextResponse.json(
       { error: error.message || 'Failed to fetch vehicles' },

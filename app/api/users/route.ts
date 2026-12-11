@@ -1,6 +1,8 @@
 export const dynamic = 'force-dynamic'
 
 import { NextRequest, NextResponse } from 'next/server'
+import { clientErrorResponse } from '@/lib/utils/apiErrors'
+import { escapeRegex } from '@/lib/utils/escapeRegex'
 import { getServerSession } from 'next-auth/next'
 import { authOptions } from '@/lib/authOptions'
 import connectDB from '@/lib/db'
@@ -53,8 +55,8 @@ export async function GET(request: NextRequest) {
 
     if (query.search) {
       filter.$or = [
-        { name: { $regex: query.search, $options: 'i' } },
-        { email: { $regex: query.search, $options: 'i' } },
+        { name: { $regex: escapeRegex(query.search), $options: 'i' } },
+        { email: { $regex: escapeRegex(query.search), $options: 'i' } },
       ]
     }
 
@@ -177,6 +179,8 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       )
     }
+    const clientErr = clientErrorResponse(error)
+    if (clientErr) return clientErr
     logger.error('Error creating user:', error)
     return NextResponse.json(
       { error: error.message || 'Failed to create user' },

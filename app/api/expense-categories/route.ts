@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic'
 
 import { NextRequest, NextResponse } from 'next/server'
+import { readJsonObject } from '@/lib/utils/apiErrors'
 import { getServerSession } from 'next-auth/next'
 import { authOptions } from '@/lib/authOptions'
 import connectDB from '@/lib/db'
@@ -66,7 +67,7 @@ export async function POST(request: NextRequest) {
 
     await connectDB()
 
-    const body = await request.json()
+    const body = await readJsonObject(request)
     const { name, code, type, isActive } = body
 
     if (!name || !code || !type) {

@@ -1,28 +1,20 @@
 import { getServerSession } from 'next-auth';
+import { readJsonObject } from '@/lib/utils/apiErrors'
 import { authOptions } from '@/lib/authOptions';
 import { getCurrentUser, hasRole } from '@/lib/auth';
 import connectDB from '@/lib/db';
 import { NextResponse } from 'next/server';
+import mongoose from 'mongoose';
 import LedgerEntry from '@/lib/models/LedgerEntry';
+import Expense from '@/lib/models/Expense';
+import ExpenseCategory from '@/lib/models/ExpenseCategory';
+import { recomputeLedgerRunningBalances } from '@/lib/ledger/recomputeBalances';
+import { escapeRegex } from '@/lib/utils/escapeRegex';
+import { parseStrictDate } from '@/lib/utils/strictDate';
+import { invalidateFinancialCache } from '@/lib/cache/cacheUtils';
 
-async function recomputeBalance() {
-  const all = await LedgerEntry.find({ isVoided: { $ne: true } })
-    .sort({ date: 1, createdAt: 1 })
-    .select('_id direction amount')
-    .lean();
-  let balance = 0;
-  const ops = all.map((e: any) => {
-    balance += e.direction === 'CREDIT' ? Number(e.amount ?? 0) : -Number(e.amount ?? 0);
-    return {
-      updateOne: {
-        filter: { _id: e._id },
-        update: { $set: { runningBalance: Math.round(balance * 100) / 100 } },
-      },
-    };
-  });
-  if (ops.length > 0) await LedgerEntry.bulkWrite(ops, { ordered: false });
-  return Math.round(balance * 100) / 100;
-}
+/** Largest single manual entry (AED). Stops a typo such as an extra zero run wrecking the balance. */
+const MAX_AMOUNT = 100_000_000;
 
 export async function POST(request: Request) {
   try {
@@ -38,16 +30,29 @@ export async function POST(request: Request) {
 
     await connectDB();
 
-    const body = await request.json();
-    const { date, entryType, direction, amount, description, category, accountLabel, note, vehicleId } = body;
+    const body = await readJsonObject(request);
+    const { date, entryType, direction, amount, description, category, categoryId, accountLabel, note, vehicleId } = body;
 
     if (!date) return NextResponse.json({ error: 'Date is required' }, { status: 400 });
     if (!entryType) return NextResponse.json({ error: 'Entry type is required' }, { status: 400 });
     if (!direction) return NextResponse.json({ error: 'Direction is required' }, { status: 400 });
-    if (!amount || Number(amount) <= 0)
+    if (direction !== 'CREDIT' && direction !== 'DEBIT')
+      return NextResponse.json({ error: 'Direction must be CREDIT or DEBIT' }, { status: 400 });
+    const rawAmount = Number(amount);
+    if (!Number.isFinite(rawAmount) || rawAmount <= 0)
       return NextResponse.json({ error: 'Valid amount required' }, { status: 400 });
+    if (rawAmount > MAX_AMOUNT)
+      return NextResponse.json(
+        { error: `Amount is too large (maximum AED ${MAX_AMOUNT.toLocaleString('en-AE')} per entry)` },
+        { status: 400 }
+      );
     if (!description?.trim())
       return NextResponse.json({ error: 'Description required' }, { status: 400 });
+
+    // A date that does not exist (30 Feb) is refused, never silently moved to another day
+    const entryDate = parseStrictDate(date);
+    if (!entryDate)
+      return NextResponse.json({ error: 'Invalid date. Use a real date in the format YYYY-MM-DD.' }, { status: 400 });
 
     // ── ENFORCE DIRECTION RULES ────────────────────────────────────────────
     // Fines and expenses MUST be DEBIT regardless of what was sent
@@ -59,70 +64,102 @@ export async function POST(request: Request) {
     ];
     const enforcedDirection = debitTypes.includes(entryType) ? 'DEBIT' : direction;
 
-    const numAmount = Math.round(Number(amount) * 100) / 100;
-    const entryDate = new Date(date);
+    const numAmount = Math.round(rawAmount * 100) / 100;
 
-    // ── IF DEBIT EXPENSE → ALSO SAVE TO EXPENSE COLLECTION ────────────────
+    // ── A DEBIT IS A REAL EXPENSE: it must also exist in the Expenses module ──
+    // The Expenses module needs a category record, so the category must be chosen from the list.
+    // If the expense cannot be saved, nothing is saved and the user is told why (it used to fail
+    // silently and still say "recorded").
     let expenseId: any = null;
+    let ledgerCategory: string = category || String(entryType).replace(/_/g, ' ');
     if (enforcedDirection === 'DEBIT') {
-      try {
-        const Expense = (await import('@/lib/models/Expense')).default;
-        const exp = await Expense.create({
-          amount: numAmount,
-          totalAmount: numAmount,
-          description: description.trim(),
-          title: description.trim(),
-          date: entryDate,
-          expenseDate: entryDate,
-          category: category || entryType.replace(/_/g, ' '),
-          expenseCategory: category || entryType.replace(/_/g, ' '),
-          paymentMethod: accountLabel || 'Cash',
-          note: note || '',
-          source: 'manual_ledger',
-          ...(vehicleId ? { vehicleId, vehicle: vehicleId } : {}),
-        });
-        expenseId = exp._id;
-        console.log('[MANUAL] Expense saved:', expenseId);
-      } catch (e) {
-        console.warn('[MANUAL] Could not save to Expense collection:', e);
+      let categoryDoc: any = null;
+      if (categoryId && mongoose.Types.ObjectId.isValid(String(categoryId))) {
+        categoryDoc = await ExpenseCategory.findById(categoryId).lean();
+      } else if (category && String(category).trim()) {
+        categoryDoc = await ExpenseCategory.findOne({
+          name: { $regex: `^${escapeRegex(String(category).trim())}$`, $options: 'i' },
+          isActive: true,
+        }).lean();
       }
+      if (!categoryDoc) {
+        return NextResponse.json({ error: 'Please choose an expense category from the list' }, { status: 400 });
+      }
+      // Same rules as the Expenses module itself
+      if (categoryDoc.code === 'SALARIES' || categoryDoc.code === 'INVESTOR_PAYOUTS') {
+        return NextResponse.json(
+          { error: `"${categoryDoc.name}" expenses are created in their own module, not here. Please pick another category.` },
+          { status: 400 }
+        );
+      }
+      if (categoryDoc.code === 'VEHICLE_PURCHASE' && !vehicleId) {
+        return NextResponse.json(
+          { error: 'Vehicle purchases must be recorded in the Expenses module (a vehicle must be selected). Please pick another category.' },
+          { status: 400 }
+        );
+      }
+
+      const exp = await Expense.create({
+        category: categoryDoc._id,
+        description: description.trim(),
+        amount: numAmount,
+        currency: 'AED',
+        dateIncurred: entryDate,
+        createdBy: (ledgerUser as any)._id,
+        ...(vehicleId ? { vehicle: vehicleId } : {}),
+      });
+      expenseId = exp._id;
+      ledgerCategory = categoryDoc.name;
     }
 
     // ── CREATE LEDGER ENTRY ────────────────────────────────────────────────
-    const entry = await LedgerEntry.create({
-      date: entryDate,
-      entryType,
-      direction: enforcedDirection, // use enforced direction
-      amount: numAmount,
-      currency: 'AED',
-      description: description.trim(),
-      category: category || entryType.replace(/_/g, ' '),
-      accountLabel: accountLabel || 'Cash',
-      accountType: String(accountLabel || '').toLowerCase().includes('bank') ? 'BANK' : 'CASH',
-      note: note || '',
-      // Always tag manual rows as manual so we can keep them even if we purge/sync system-generated rows.
-      referenceModel: enforcedDirection === 'DEBIT' ? 'ManualExpense' : 'ManualIncome',
-      referenceId: expenseId ?? undefined,
-      isVoided: false,
-      isReconciled: false,
-      ...(vehicleId ? { vehicleId } : {}),
-    });
+    let entry: any;
+    try {
+      entry = await LedgerEntry.create({
+        date: entryDate,
+        entryType,
+        direction: enforcedDirection, // use enforced direction
+        amount: numAmount,
+        currency: 'AED',
+        description: description.trim(),
+        category: ledgerCategory,
+        accountLabel: accountLabel || 'Cash',
+        accountType: String(accountLabel || '').toLowerCase().includes('bank') ? 'BANK' : 'CASH',
+        note: note || '',
+        // Always tag manual rows as manual so we can keep them even if we purge/sync system-generated rows.
+        referenceModel: enforcedDirection === 'DEBIT' ? 'ManualExpense' : 'ManualIncome',
+        referenceId: expenseId ?? undefined,
+        isVoided: false,
+        isReconciled: false,
+        ...(vehicleId ? { vehicleId } : {}),
+      });
+    } catch (ledgerError) {
+      // Never leave an expense behind that has no ledger row
+      if (expenseId) await Expense.deleteOne({ _id: expenseId }).catch(() => {});
+      throw ledgerError;
+    }
 
-    const newBalance = await recomputeBalance();
+    await recomputeLedgerRunningBalances();
+    // The balance after the newest entry = the ledger's current balance
+    const last = await LedgerEntry.findOne({ isVoided: { $ne: true } })
+      .sort({ date: -1, createdAt: -1, _id: -1 })
+      .select('runningBalance')
+      .lean();
+    if (expenseId) invalidateFinancialCache();
 
     return NextResponse.json({
       success: true,
       ledgerEntry: entry,
       expenseId,
-      newBalance,
+      newBalance: Math.round(Number((last as any)?.runningBalance ?? 0) * 100) / 100,
       direction: enforcedDirection,
       message: enforcedDirection === 'DEBIT'
-        ? `Expense of AED ${numAmount} recorded as Debit`
+        ? `Expense of AED ${numAmount} recorded as Debit (also added to Expenses)`
         : `Income of AED ${numAmount} recorded as Credit`,
     });
 
   } catch (error) {
     console.error('[POST /api/ledger/manual]', error);
-    return NextResponse.json({ error: String(error) }, { status: 500 });
+    return NextResponse.json({ error: error instanceof Error ? error.message : String(error) }, { status: 500 });
   }
 }

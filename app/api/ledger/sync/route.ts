@@ -5,6 +5,8 @@ import connectDB from '@/lib/db';
 import { NextResponse } from 'next/server';
 import mongoose from 'mongoose';
 import LedgerEntry from '@/lib/models/LedgerEntry';
+import { LEDGER_PAYMENT_FILTER, paymentToLedgerData } from '@/lib/ledger/paymentRows';
+import { desiredInvoiceRows } from '@/lib/ledger/invoiceRows';
 
 // ─── SAFE HELPERS ─────────────────────────────────────────────────────────
 const n = (v: any) => { const x = Number(v); return isNaN(x) ? 0 : x; };
@@ -45,6 +47,9 @@ async function removeDuplicates() {
     const seen = new Map<string, any>();
     const toDelete: any[] = [];
     for (const doc of all) {
+      // Only system rows (payments / invoices) can be duplicates of each other. Manual entries are
+      // typed by a person: two entries with the same type, amount and day are both real.
+      if (!doc.referenceId || doc.isVoided || ['ManualExpense', 'ManualIncome'].includes(doc.referenceModel)) continue;
       const key = [
         doc.referenceModel, doc.referenceId?.toString(),
         doc.entryType, doc.amount,
@@ -61,6 +66,48 @@ async function removeDuplicates() {
   } catch (e) { console.log('[SYNC] Duplicate removal warning:', e); return 0; }
 }
 
+// ─── WHICH ROWS SYNC CLEARS ───────────────────────────────────────────────
+// Per business rule:
+// - Debits (expenses) should ONLY appear if added via Manual Entry form.
+// - Credits should ONLY appear for payments that are actually paid/success.
+//
+// So Sync removes (voided rows are never touched, and neither are rows typed in by hand):
+// - any DEBIT rows that are not manual
+// - invoice receivables / partials (unpaid/pending should not show)
+// - any non-payment credits (salary, investor payouts, deposits, etc.)
+// Rows that came from a PAID invoice are NOT removed here: they are updated in place further down
+// (same row, same ID, same Reconciled tick), and only removed if their invoice no longer qualifies.
+const MANUAL_MODELS = ['ManualExpense', 'ManualIncome'];
+const PURGE_FILTER = {
+  isVoided: { $ne: true },
+  $or: [
+    // Keep only manual debits
+    { direction: 'DEBIT', referenceModel: { $nin: ['ManualExpense'] } },
+
+    // Remove invoice-related rows that are not a paid invoice (a manual income entry that merely
+    // uses one of these types is the user's own entry and is kept)
+    {
+      entryType: { $in: ['INVOICE_RECEIVABLE', 'INVOICE_PARTIAL', 'PARTIAL_PAYMENT'] },
+      referenceModel: { $nin: MANUAL_MODELS },
+    },
+    { entryType: 'INVOICE_PAYMENT', referenceModel: { $nin: [...MANUAL_MODELS, 'Invoice'] } },
+
+    // Remove other system credits so ledger credits only represent paid payments (but keep manual income)
+    {
+      direction: 'CREDIT',
+      referenceModel: { $nin: ['ManualIncome', 'Invoice'] },
+      entryType: { $nin: ['BOOKING_PAYMENT', 'SECURITY_DEPOSIT'] },
+    },
+  ],
+};
+
+// Rows from an invoice that is no longer a qualifying PAID invoice
+const staleInvoiceFilter = (validInvoiceIds: any[]) => ({
+  referenceModel: 'Invoice',
+  isVoided: { $ne: true },
+  referenceId: { $nin: validInvoiceIds },
+});
+
 // ─── UPSERT HELPER ────────────────────────────────────────────────────────
 async function upsert(refModel: string, refId: any, type: string, data: Record<string, any>) {
   try {
@@ -75,8 +122,10 @@ async function upsert(refModel: string, refId: any, type: string, data: Record<s
       date: { $gte: dayStart, $lte: dayEnd },
     });
     if (existing) {
+      // Refresh the details, but never overwrite the Reconciled tick someone set
+      const { isReconciled: _keepTick, ...refresh } = data;
       await LedgerEntry.findByIdAndUpdate(existing._id, {
-        $set: { ...data, referenceModel: refModel, referenceId: refId, entryType: type, currency: 'AED', isVoided: false },
+        $set: { ...refresh, referenceModel: refModel, referenceId: refId, entryType: type, currency: 'AED', isVoided: false },
       });
     } else {
       await LedgerEntry.create({
@@ -102,6 +151,38 @@ export async function POST(request: Request) {
     }
 
     await connectDB();
+
+    const params = new URL(request.url).searchParams;
+
+    // Preview only: say what a real Sync would do, and change nothing.
+    if (params.get('dryRun') === '1') {
+      const invoiceRows = await desiredInvoiceRows();
+      const validIds = invoiceRows.map((r) => r.id);
+      const [purgeCount, staleCount, existingInvoiceRows] = await Promise.all([
+        LedgerEntry.countDocuments(PURGE_FILTER),
+        LedgerEntry.countDocuments(staleInvoiceFilter(validIds)),
+        LedgerEntry.countDocuments({ referenceModel: 'Invoice', isVoided: { $ne: true }, referenceId: { $in: validIds } }),
+      ]);
+      return NextResponse.json({
+        dryRun: true,
+        willRemove: purgeCount + staleCount, // deleted for good
+        willRefresh: existingInvoiceRows, // paid-invoice rows already in the ledger: updated in place, nothing lost
+        willAdd: Math.max(0, invoiceRows.length - existingInvoiceRows), // paid invoices not in the ledger yet
+      });
+    }
+
+    // A real Sync deletes rows. The page asks the user first and then sends confirm=1; any other
+    // caller must say so explicitly too, so it can never be triggered by accident.
+    if (params.get('confirm') !== '1') {
+      return NextResponse.json(
+        {
+          error:
+            'Sync permanently removes some ledger rows. Preview it first with ?dryRun=1, then repeat the request with ?confirm=1.',
+          requiresConfirm: true,
+        },
+        { status: 400 }
+      );
+    }
 
     // Fix indexes and duplicates first
     await fixIndexes();
@@ -146,24 +227,8 @@ export async function POST(request: Request) {
     // - any DEBIT rows that are not manual
     // - invoice receivables / partials / invoice totals (unpaid/pending should not show)
     // - any non-payment credits (salary, investor payouts, deposits, etc.)
-    await LedgerEntry.deleteMany({
-      isVoided: { $ne: true },
-      $or: [
-        // Keep only manual debits
-        { direction: 'DEBIT', referenceModel: { $nin: ['ManualExpense'] } },
-
-        // Remove invoice-related rows
-        { entryType: { $in: ['INVOICE_RECEIVABLE', 'INVOICE_PARTIAL', 'INVOICE_PAYMENT', 'PARTIAL_PAYMENT'] } },
-        { referenceModel: 'Invoice' },
-
-        // Remove other system credits so ledger credits only represent paid payments (but keep manual income)
-        {
-          direction: 'CREDIT',
-          referenceModel: { $nin: ['ManualIncome'] },
-          entryType: { $nin: ['BOOKING_PAYMENT', 'SECURITY_DEPOSIT'] },
-        },
-      ],
-    });
+    const purgeResult = await LedgerEntry.deleteMany(PURGE_FILTER);
+    let removedRows = purgeResult.deletedCount ?? 0;
 
     let synced = 0, skipped = 0;
     const errors: string[] = [];
@@ -182,77 +247,50 @@ export async function POST(request: Request) {
       // Payments recorded by "Mark invoice as paid" carry an `invoice` link. Those are
       // already shown through their PAID invoice (section 6), so skip them here to
       // avoid counting the same money twice.
-      const docs = await Payment.find({
-        status: 'SUCCESS',
-        $or: [{ invoice: { $exists: false } }, { invoice: null }],
-      }).lean();
+      const docs = await Payment.find(LEDGER_PAYMENT_FILTER).lean();
       console.log(`[SYNC] Payments (SUCCESS only, not invoice-linked): ${docs.length}`);
       for (const doc of docs) {
-        const amount = n(f(doc, 'amount', 'totalAmount', 'paidAmount'));
-        const date = d(f(doc, 'date', 'paymentDate', 'paidAt', 'createdAt'));
-        const method = s(f(doc, 'paymentMethod', 'method', 'type'), 'Cash');
-        const bookingId = f(doc, 'bookingId', 'booking');
-        const customerId = f(doc, 'customerId', 'customer', 'clientId');
-        const typeStr = s(f(doc, 'type', 'paymentType')).toLowerCase();
-        const isDeposit = typeStr.includes('deposit');
-        const entryType = isDeposit ? 'SECURITY_DEPOSIT' : 'BOOKING_PAYMENT';
-        await track('Payment', (doc as any)._id, entryType, {
-          date,
-          direction: 'CREDIT', // ← ALWAYS CREDIT
-          amount,
-          description: isDeposit ? 'Security deposit received' : 'Booking payment received',
-          category: isDeposit ? 'Security Deposit' : 'Booking Payment',
-          accountLabel: method,
-          accountType: method.toLowerCase().includes('bank') ? 'BANK' : 'CASH',
-          bookingId: bookingId ?? undefined,
-          customerId: customerId ?? undefined,
-          note: s(f(doc, 'notes', 'note', 'remarks')),
-          isReconciled: true,
-        });
+        const { entryType, data } = paymentToLedgerData(doc);
+        await track('Payment', (doc as any)._id, entryType, data);
       }
     } catch (e) { errors.push(`Payment: ${e}`); }
     
     // ══════════════════════════════════════════════════════════════════════
     // 6. PAID INVOICES → CREDIT
     // Rule: show ONLY invoices that are PAID (no receivables, no partials).
+    // Existing rows are updated IN PLACE (same row and ID; date, Reconciled tick and who recorded it
+    // are kept). Missing rows are added. Rows whose invoice no longer qualifies are removed.
     // ══════════════════════════════════════════════════════════════════════
     try {
-      const Invoice = (await import('@/lib/models/Invoice')).default;
-      const docs = await Invoice.find({ status: 'PAID' }).lean();
-      console.log(`[SYNC] Invoices (PAID only): ${docs.length}`);
-      // Bookings already shown through a stand-alone payment row (section 5): don't
-      // add the paid invoice for the same money as well.
-      const PaymentModel = (await import('@/lib/models/Payment')).default;
-      const standalone = await PaymentModel.find({
-        status: 'SUCCESS',
-        booking: { $exists: true, $ne: null },
-        $or: [{ invoice: { $exists: false } }, { invoice: null }],
-      }).select('booking').lean();
-      const bookingsWithPayment = new Set(standalone.map((p: any) => String(p.booking)));
-      for (const doc of docs) {
-        const amount = n(f(doc, 'total', 'totalAmount', 'grandTotal', 'invoiceAmount', 'netAmount'));
-        if (amount <= 0) continue;
-        if (bookingsWithPayment.has(String(f(doc, 'booking')))) continue;
-        const date = d(f(doc, 'updatedAt', 'paidAt', 'issueDate', 'createdAt'));
-        const invoiceNum = s(f(doc, 'invoiceNumber', 'invoiceNo', 'number', 'reference'), 'Invoice');
-        const bookingId = f(doc, 'booking');
-        const method = String(f(doc, 'transactionMethod') || 'CASH').toUpperCase();
-        const accountLabel = method === 'BANK_TRANSFER' ? 'Bank Transfer' : 'Cash';
-        const accountType = method === 'BANK_TRANSFER' ? 'BANK' : 'CASH';
-        await track('Invoice', (doc as any)._id, 'INVOICE_PAYMENT', {
-          date,
-          direction: 'CREDIT',
-          amount,
-          description: `Invoice ${invoiceNum} — Paid`,
-          category: 'Invoice Payment',
-          accountLabel,
-          accountType,
-          bookingId: bookingId ?? undefined,
-          isReconciled: true,
-        });
+      const invoiceRows = await desiredInvoiceRows();
+      console.log(`[SYNC] Invoices (PAID only): ${invoiceRows.length}`);
+      for (const { id, data } of invoiceRows) {
+        try {
+          const rows = await LedgerEntry.find({ referenceModel: 'Invoice', referenceId: id, entryType: 'INVOICE_PAYMENT' })
+            .sort({ createdAt: 1, _id: 1 })
+            .select('_id');
+          if (rows.length === 0) {
+            await LedgerEntry.create({
+              ...data, referenceModel: 'Invoice', referenceId: id, entryType: 'INVOICE_PAYMENT', currency: 'AED', isVoided: false,
+            });
+          } else {
+            const { amount, description, category, accountLabel, accountType, bookingId } = data;
+            await LedgerEntry.updateOne(
+              { _id: rows[0]._id },
+              { $set: { amount, description, category, accountLabel, accountType, bookingId, direction: 'CREDIT', currency: 'AED', isVoided: false } }
+            );
+            if (rows.length > 1) {
+              const extra = await LedgerEntry.deleteMany({ _id: { $in: rows.slice(1).map((r: any) => r._id) } });
+              removedRows += extra.deletedCount ?? 0; // a duplicate row for the same invoice
+            }
+          }
+          synced++;
+        } catch (rowError) { skipped++; errors.push(`Invoice row: ${rowError}`); }
       }
+      const stale = await LedgerEntry.deleteMany(staleInvoiceFilter(invoiceRows.map((r) => r.id)));
+      removedRows += stale.deletedCount ?? 0;
     } catch (e) { errors.push(`Invoice(PAID): ${e}`); }
-    
+
     // NOTE: We intentionally do NOT sync expenses/fines/maintenance/salaries/receivables here
     // because the ledger view should only show:
     // - manual debits (from Manual Entry form)
@@ -287,6 +325,7 @@ export async function POST(request: Request) {
       skipped,
       totalInDB,
       removedDuplicates: removedDups,
+      removedRows,
       errors: errors.slice(0, 15),
     });
 

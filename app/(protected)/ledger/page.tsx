@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { useSession } from 'next-auth/react'
 import type { ILedgerEntry, ILedgerSummary, ILedgerFilters } from '@/types/ledger'
 import { fmtAED } from './formatters'
@@ -24,8 +24,13 @@ export default function LedgerPage() {
   const [showManual, setShowManual] = useState(false)
   const [categories, setCategories] = useState<string[]>([])
   const [entryTypes, setEntryTypes] = useState<string[]>([])
+  // What is typed in the Search box. The list is only refreshed once typing pauses (see below).
+  const [searchText, setSearchText] = useState('')
+  // Only the newest request may update the screen (a slow, older answer must not overwrite it)
+  const latestRequest = useRef(0)
 
   const fetchData = useCallback(async (f: ILedgerFilters = {}) => {
+    const requestId = ++latestRequest.current
     try {
       setLoading(true)
       setError(null)
@@ -39,9 +44,11 @@ export default function LedgerPage() {
       const res = await fetch(`/api/ledger?${p}`)
       if (!res.ok) {
         const d = await res.json().catch(() => ({}))
+        if (requestId !== latestRequest.current) return
         throw new Error((d as { error?: string }).error || `HTTP ${res.status}`)
       }
       const data = await res.json()
+      if (requestId !== latestRequest.current) return
       const raw = (data.entries ?? []) as Record<string, unknown>[]
       setEntries(
         raw.map((row) => ({
@@ -53,9 +60,10 @@ export default function LedgerPage() {
       setSummary(data.summary ?? null)
       setPagination(data.pagination ?? { total: 0, page: 1, limit: 50, pages: 0 })
     } catch (e) {
+      if (requestId !== latestRequest.current) return
       setError(e instanceof Error ? e.message : 'Failed to load')
     } finally {
-      setLoading(false)
+      if (requestId === latestRequest.current) setLoading(false)
     }
   }, [])
 
@@ -80,10 +88,43 @@ export default function LedgerPage() {
     void fetchCategories()
   }, [fetchCategories])
 
+  // Wait for a short pause in typing before searching: one request per word, not one per key press
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const next = searchText.trim() || undefined
+      setFilters((prev) => (prev.search === next ? prev : { ...prev, search: next, page: 1 }))
+    }, 400)
+    return () => clearTimeout(timer)
+  }, [searchText])
+
   const handleSync = async () => {
     try {
       setSyncing(true)
-      const res = await fetch('/api/ledger/sync', { method: 'POST' })
+      // 1) Ask the server what Sync would remove, and let the user decide before anything changes
+      const previewRes = await fetch('/api/ledger/sync?dryRun=1', { method: 'POST' })
+      const preview = await previewRes.json()
+      if (!previewRes.ok) throw new Error(preview.error || 'Could not check what Sync will do')
+      const willRemove = Number(preview.willRemove ?? 0)
+      const willRefresh = Number(preview.willRefresh ?? 0)
+      const willAdd = Number(preview.willAdd ?? 0)
+      const lines = [
+        'Sync All Data rebuilds the ledger from your payments and paid invoices.',
+        '',
+        willRemove > 0
+          ? `⚠ ${willRemove} ledger row(s) will be PERMANENTLY DELETED (rows that are not manual entries, successful payments or paid invoices, or whose invoice is no longer paid).`
+          : 'No ledger rows will be deleted.',
+        ...(willRefresh > 0
+          ? [`${willRefresh} paid-invoice row(s) will be refreshed in place (nothing is lost, your Reconciled ticks are kept).`]
+          : []),
+        ...(willAdd > 0 ? [`${willAdd} missing paid-invoice row(s) will be added.`] : []),
+        'Manual entries are never touched.',
+        '',
+        'Continue?',
+      ]
+      if (!window.confirm(lines.join('\n'))) return
+
+      // 2) Run it
+      const res = await fetch('/api/ledger/sync?confirm=1', { method: 'POST' })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Sync failed')
       const dup =
@@ -130,6 +171,7 @@ export default function LedgerPage() {
   }
 
   const clearFilters = () => {
+    setSearchText('')
     setFilters({ page: 1, limit: 50 })
   }
 
@@ -219,18 +261,47 @@ export default function LedgerPage() {
           {
             label: 'Unreconciled',
             value: (summary?.unreconciledCount ?? 0).toLocaleString(),
-            sub: 'Need review',
+            sub:
+              filters.reconciled === 'false'
+                ? '✓ Showing only these · click to clear'
+                : (summary?.unreconciledCount ?? 0) > 0
+                  ? 'Need review · click to show'
+                  : 'Need review',
+            onClick: () =>
+              setFilters((prev) => ({ ...prev, reconciled: prev.reconciled === 'false' ? undefined : 'false', page: 1 })),
+            active: filters.reconciled === 'false',
             color: (summary?.unreconciledCount ?? 0) > 0 ? 'text-orange-600' : 'text-gray-500',
             border: (summary?.unreconciledCount ?? 0) > 0 ? 'border-orange-200' : 'border-gray-200',
             bg: 'bg-white',
           },
-        ].map((card) => (
-          <div key={card.label} className={`${card.bg} border ${card.border} rounded-xl p-4 shadow-sm`}>
-            <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider leading-none">{card.label}</p>
-            <p className={`text-lg font-bold mt-2 break-all ${card.color}`}>{card.value}</p>
-            <p className="text-xs text-gray-400 mt-1">{card.sub}</p>
-          </div>
-        ))}
+        ].map((card) => {
+          const body = (
+            <>
+              <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider leading-none">{card.label}</p>
+              <p className={`text-lg font-bold mt-2 break-all ${card.color}`}>{card.value}</p>
+              <p className="text-xs text-gray-400 mt-1">{card.sub}</p>
+            </>
+          )
+          const box = `${card.bg} border ${card.border} rounded-xl p-4 shadow-sm`
+          return 'onClick' in card && card.onClick ? (
+            <button
+              key={card.label}
+              type="button"
+              onClick={card.onClick}
+              aria-pressed={'active' in card ? card.active : false}
+              title="Show only the entries that still need review"
+              className={`${box} text-left cursor-pointer hover:shadow-md transition-shadow ${
+                'active' in card && card.active ? 'ring-2 ring-orange-400' : ''
+              }`}
+            >
+              {body}
+            </button>
+          ) : (
+            <div key={card.label} className={box}>
+              {body}
+            </div>
+          )
+        })}
       </div>
 
       <div className="bg-white border border-gray-200 rounded-xl p-4 shadow-sm space-y-3">
@@ -239,6 +310,7 @@ export default function LedgerPage() {
             <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wide">From</label>
             <input
               type="date"
+              value={filters.startDate ?? ''}
               onChange={(e) => applyFilter('startDate', e.target.value)}
               className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent"
             />
@@ -247,6 +319,7 @@ export default function LedgerPage() {
             <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wide">To</label>
             <input
               type="date"
+              value={filters.endDate ?? ''}
               onChange={(e) => applyFilter('endDate', e.target.value)}
               className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent"
             />
@@ -254,9 +327,9 @@ export default function LedgerPage() {
           <div>
             <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wide">Direction</label>
             <select
+              value={filters.direction ?? ''}
               onChange={(e) => applyFilter('direction', e.target.value)}
               className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500"
-              defaultValue=""
             >
               <option value="">All</option>
               <option value="CREDIT">↑ Credit (Cash In)</option>
@@ -266,9 +339,9 @@ export default function LedgerPage() {
           <div>
             <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wide">Type</label>
             <select
+              value={filters.entryType ?? ''}
               onChange={(e) => applyFilter('entryType', e.target.value)}
               className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500"
-              defaultValue=""
             >
               <option value="">All Types</option>
               {entryTypes.map((t) => (
@@ -281,9 +354,9 @@ export default function LedgerPage() {
           <div>
             <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wide">Category</label>
             <select
+              value={filters.category ?? ''}
               onChange={(e) => applyFilter('category', e.target.value)}
               className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500"
-              defaultValue=""
             >
               <option value="">All Categories</option>
               {categories.map((c) => (
@@ -298,7 +371,8 @@ export default function LedgerPage() {
             <input
               type="text"
               placeholder="Search..."
-              onChange={(e) => applyFilter('search', e.target.value)}
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
               className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500"
             />
           </div>
@@ -378,7 +452,18 @@ export default function LedgerPage() {
         </div>
       )}
 
-      {selected ? <LedgerEntryDetail entry={selected} onClose={() => setSelected(null)} /> : null}
+      {selected ? (
+        <LedgerEntryDetail
+          entry={selected}
+          canAdmin={canAdmin}
+          onClose={() => setSelected(null)}
+          onChanged={() => {
+            setSelected(null)
+            setFilters((prev) => ({ ...prev }))
+            void fetchCategories()
+          }}
+        />
+      ) : null}
       {showManual ? (
         <ManualEntryModal
           onClose={() => setShowManual(false)}

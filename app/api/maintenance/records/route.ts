@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic'
 
 import { NextRequest, NextResponse } from 'next/server'
+import { clientErrorResponse, readJsonObject } from '@/lib/utils/apiErrors'
 import { getServerSession } from 'next-auth/next'
 import { authOptions } from '@/lib/authOptions'
 import connectDB from '@/lib/db'
@@ -99,7 +100,7 @@ export async function POST(request: NextRequest) {
 
     await connectDB()
 
-    const body = await request.json()
+    const body = await readJsonObject(request)
 
     // If creating from schedule, use the service function
     if (body.maintenanceSchedule && body.createFromSchedule) {
@@ -141,6 +142,10 @@ export async function POST(request: NextRequest) {
     }
     if (!(await Vehicle.exists({ _id: data.vehicle }))) {
       return NextResponse.json({ error: 'Vehicle not found' }, { status: 404 })
+    }
+
+    if (data.scheduledDate && Number.isNaN(new Date(data.scheduledDate as any).getTime())) {
+      return NextResponse.json({ error: 'Invalid scheduledDate. Use a real date such as 2026-11-30' }, { status: 400 })
     }
 
     const record = await MaintenanceRecord.create({
@@ -217,6 +222,8 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ record }, { status: 201 })
   } catch (error: any) {
+    const clientErr = clientErrorResponse(error)
+    if (clientErr) return clientErr
     logger.error('Error creating maintenance record:', error)
     return NextResponse.json(
       { error: error.message || 'Failed to create maintenance record' },

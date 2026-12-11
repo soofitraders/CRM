@@ -73,6 +73,8 @@ export interface ILedgerFilters {
   entryType?: string
   category?: string
   search?: string
+  /** 'false' = unreconciled only, 'true' = reconciled only */
+  reconciled?: string
   page?: number
   limit?: number
 }

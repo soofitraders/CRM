@@ -49,7 +49,7 @@ export default function ManualEntryModal({ onClose, onSuccess }: Props) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
-  const [expenseCategories, setExpenseCategories] = useState<string[]>([]);
+  const [expenseCategories, setExpenseCategories] = useState<{ id: string; name: string }[]>([]);
   const [loadingCategories, setLoadingCategories] = useState(false);
 
   const isDebit = tab === 'DEBIT';
@@ -61,10 +61,12 @@ export default function ManualEntryModal({ onClose, onSuccess }: Props) {
         const res = await fetch('/api/expense-categories');
         if (!res.ok) return;
         const data = await res.json();
+        // Salaries, investor payouts and vehicle purchases have their own screens, so they are not offered here
+        const RESERVED = ['SALARIES', 'INVESTOR_PAYOUTS', 'VEHICLE_PURCHASE'];
         const names = Array.isArray(data?.categories)
           ? data.categories
-              .map((c: any) => String(c?.name || '').trim())
-              .filter((v: string) => Boolean(v))
+              .filter((c: any) => c?._id && String(c?.name || '').trim() && !RESERVED.includes(String(c?.code || '')))
+              .map((c: any) => ({ id: String(c._id), name: String(c.name).trim() }))
           : [];
         setExpenseCategories(names);
       } catch {
@@ -78,6 +80,7 @@ export default function ManualEntryModal({ onClose, onSuccess }: Props) {
 
   const handleTab = (t: 'DEBIT' | 'CREDIT') => {
     setTab(t);
+    setForm((p) => ({ ...p, category: '' })); // the debit tab holds a category id, the credit tab free text
     setEntryType(t === 'DEBIT' ? 'EXPENSE_PAID' : 'BOOKING_PAYMENT');
     setError('');
     setSuccess('');
@@ -86,6 +89,7 @@ export default function ManualEntryModal({ onClose, onSuccess }: Props) {
   const submit = async () => {
     if (!form.amount || Number(form.amount) <= 0) { setError('Enter a valid amount'); return; }
     if (!form.description.trim()) { setError('Description is required'); return; }
+    if (isDebit && !form.category) { setError('Choose an expense category'); return; }
     setError(''); setSaving(true);
     try {
       const res = await fetch('/api/ledger/manual', {
@@ -95,7 +99,10 @@ export default function ManualEntryModal({ onClose, onSuccess }: Props) {
           date: form.date, entryType, direction: tab,
           amount: Number(form.amount),
           description: form.description.trim(),
-          category: form.category.trim() || entryType.replace(/_/g, ' '),
+          // For an expense the dropdown holds the category id (so the Expenses module can save it too)
+          ...(isDebit
+            ? { categoryId: form.category, category: expenseCategories.find((c) => c.id === form.category)?.name }
+            : { category: form.category.trim() || entryType.replace(/_/g, ' ') }),
           accountLabel: form.accountLabel,
           note: form.note.trim(),
           currency: 'AED',
@@ -172,7 +179,7 @@ export default function ManualEntryModal({ onClose, onSuccess }: Props) {
           {/* Fields */}
           {[
             {
-              label: isDebit ? 'Category' : 'Income Type',
+              label: isDebit ? 'Category *' : 'Income Type',
               content: (
                 isDebit ? (
                   <select
@@ -184,8 +191,8 @@ export default function ManualEntryModal({ onClose, onSuccess }: Props) {
                     <option value="">
                       {loadingCategories ? 'Loading categories...' : 'Select expense category'}
                     </option>
-                    {expenseCategories.map((name) => (
-                      <option key={name} value={name}>{name}</option>
+                    {expenseCategories.map((c) => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
                     ))}
                   </select>
                 ) : (

@@ -22,7 +22,7 @@ export const userQuerySchema = z.object({
 })
 
 export const createUserSchema = z.object({
-  name: z.string().min(1, 'Name is required').trim(),
+  name: z.string().trim().min(1, 'Name is required'),
   email: z.string().email('Invalid email address').toLowerCase().trim(),
   role: userRoleSchema.refine(
     (role) => role !== 'CUSTOMER',
@@ -35,7 +35,7 @@ export const createUserSchema = z.object({
 })
 
 export const updateUserSchema = z.object({
-  name: z.string().min(1, 'Name is required').trim().optional(),
+  name: z.string().trim().min(1, 'Name is required').optional(),
   email: z.string().email('Invalid email address').toLowerCase().trim().optional(),
   role: userRoleSchema.optional(),
   status: userStatusSchema.optional(),

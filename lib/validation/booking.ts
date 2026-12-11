@@ -27,7 +27,7 @@ export const createBookingSchema = z
     dropoffBranch: z.string().min(1, 'Dropoff branch is required'),
     baseRate: z.number().min(0, 'Base rate must be positive'),
     discounts: z.number().min(0, 'Discounts cannot be negative').default(0),
-    taxPercent: z.number().min(0).max(100, 'Tax percent must be between 0 and 100').default(0),
+    taxPercent: z.number().min(0).max(100, 'Tax percent must be between 0 and 100').default(5),
     depositAmount: z.number().min(0, 'Deposit amount must be positive'),
     notes: z.string().optional(),
     status: bookingStatusSchema.optional(),

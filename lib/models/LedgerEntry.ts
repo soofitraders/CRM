@@ -23,6 +23,9 @@ export interface ILedgerEntry extends Document {
   isVoided: boolean
   isReconciled: boolean
   reconciledAt?: Date
+  voidReason?: string
+  voidedAt?: Date
+  voidedBy?: mongoose.Types.ObjectId
   createdAt: Date
   updatedAt: Date
 }
@@ -55,6 +58,9 @@ const LedgerEntrySchema = new Schema<ILedgerEntry>(
     isVoided: { type: Boolean, default: false },
     isReconciled: { type: Boolean, default: false },
     reconciledAt: { type: Date },
+    voidReason: { type: String },
+    voidedAt: { type: Date },
+    voidedBy: { type: Schema.Types.ObjectId, ref: 'User' },
   },
   { timestamps: true }
 )

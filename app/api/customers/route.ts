@@ -1,6 +1,8 @@
 export const dynamic = 'force-dynamic'
 
 import { NextRequest, NextResponse } from 'next/server'
+import { clientErrorResponse } from '@/lib/utils/apiErrors'
+import { escapeRegex } from '@/lib/utils/escapeRegex'
 import { randomBytes } from 'crypto'
 import { getServerSession } from 'next-auth/next'
 import { authOptions } from '@/lib/authOptions'
@@ -40,15 +42,15 @@ export async function GET(request: NextRequest) {
       const userFilter = {
         role: 'CUSTOMER',
         $or: [
-          { name: { $regex: query.search, $options: 'i' } },
-          { email: { $regex: query.search, $options: 'i' } },
+          { name: { $regex: escapeRegex(query.search), $options: 'i' } },
+          { email: { $regex: escapeRegex(query.search), $options: 'i' } },
         ],
       }
       const matchingUsers = await User.find(userFilter).select('_id').lean()
       const userIds = matchingUsers.map((u) => u._id)
 
       // Search in customer profile fields
-      const searchRegex = { $regex: query.search, $options: 'i' }
+      const searchRegex = { $regex: escapeRegex(query.search), $options: 'i' }
       const profileFilter = {
         $or: [
           { drivingLicenseNumber: searchRegex },
@@ -257,6 +259,8 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       )
     }
+    const clientErr = clientErrorResponse(error)
+    if (clientErr) return clientErr
     logger.error('Error creating customer:', error)
     return NextResponse.json(
       { error: error.message || 'Failed to create customer' },

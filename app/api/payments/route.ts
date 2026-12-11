@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic'
 
 import { NextRequest, NextResponse } from 'next/server'
+import { escapeRegex } from '@/lib/utils/escapeRegex'
 import { getServerSession } from 'next-auth/next'
 import { authOptions } from '@/lib/authOptions'
 import connectDB from '@/lib/db'
@@ -51,8 +52,8 @@ export async function GET(request: NextRequest) {
 
     if (query.search) {
       filter.$or = [
-        { transactionId: { $regex: query.search, $options: 'i' } },
-        { gatewayReference: { $regex: query.search, $options: 'i' } },
+        { transactionId: { $regex: escapeRegex(query.search), $options: 'i' } },
+        { gatewayReference: { $regex: escapeRegex(query.search), $options: 'i' } },
       ]
     }
 

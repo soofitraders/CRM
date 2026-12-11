@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic'
 
 import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth/next'
+import { clientErrorResponse } from '@/lib/utils/apiErrors'
 import { authOptions } from '@/lib/authOptions'
 import connectDB from '@/lib/db'
 import { hasRole, getCurrentUser } from '@/lib/auth'
@@ -107,6 +108,8 @@ export async function GET(request: NextRequest) {
       },
     })
   } catch (error: any) {
+    const clientErr = clientErrorResponse(error)
+    if (clientErr) return clientErr
     logger.error('Error fetching salaries:', error)
     return NextResponse.json(
       { error: error.message || 'Failed to fetch salaries' },
@@ -191,6 +194,8 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ salary }, { status: 201 })
   } catch (error: any) {
+    const clientErr = clientErrorResponse(error)
+    if (clientErr) return clientErr
     logger.error('Error creating salary record:', error)
     if (error.code === 11000) {
       return NextResponse.json(

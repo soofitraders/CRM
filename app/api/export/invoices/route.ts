@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic'
 
 import { NextRequest, NextResponse } from 'next/server'
+import { escapeRegex } from '@/lib/utils/escapeRegex'
 import { getServerSession } from 'next-auth/next'
 import { authOptions } from '@/lib/authOptions'
 import connectDB from '@/lib/db'
@@ -72,7 +73,7 @@ export async function GET(request: NextRequest) {
 
     const search = searchParams.get('search')
     if (search) {
-      filter.$or = [{ invoiceNumber: { $regex: search, $options: 'i' } }]
+      filter.$or = [{ invoiceNumber: { $regex: escapeRegex(search), $options: 'i' } }]
     }
 
     logger.log('Fetching invoices with filter:', JSON.stringify(filter))
